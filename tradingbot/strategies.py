@@ -79,7 +79,29 @@ class TrendRsiCombo(Strategy):
         return 0.5 * self.a.signal(df) + 0.5 * self.b.signal(df)
 
 
-STRATEGIES = {"sma_cross": SmaCross, "rsi_mr": RsiMeanReversion, "combo": TrendRsiCombo}
+@dataclass
+class TrendEnsemble(Strategy):
+    """Average of 8 binary trend votes: price above its 20/50/100/200-day SMA, and
+    positive 1/3/6/12-month return. Exposure moves in steps of 1/8, so it scales
+    in and out of trends instead of flipping all-or-nothing on one crossover."""
+    sma_windows: tuple = (20, 50, 100, 200)
+    mom_windows: tuple = (21, 63, 126, 252)
+    name = "trend_ensemble"
+
+    @property
+    def warmup(self) -> int:
+        return max(*self.sma_windows, *self.mom_windows)
+
+    def signal(self, df):
+        c = df["close"]
+        votes = [(c > sma(c, n)).where(sma(c, n).notna()) for n in self.sma_windows]
+        votes += [(c.pct_change(n) > 0).where(c.shift(n).notna()) for n in self.mom_windows]
+        v = pd.concat(votes, axis=1).astype(float)
+        return v.mean(axis=1, skipna=False).fillna(0.0)
+
+
+STRATEGIES = {"sma_cross": SmaCross, "rsi_mr": RsiMeanReversion, "combo": TrendRsiCombo,
+              "trend_ensemble": TrendEnsemble}
 
 
 def get_strategy(name: str, **params) -> Strategy:

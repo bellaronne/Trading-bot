@@ -97,15 +97,25 @@ class PaperBroker:
 
 
 def rebalance(broker, targets: dict[str, float], prices: dict[str, float],
-              min_trade_value: float = 50.0, when: str | None = None) -> list:
-    """Move holdings toward target weights. Sells first to free cash."""
+              min_trade_value: float = 50.0, when: str | None = None,
+              band: float = 0.0) -> list:
+    """Move holdings toward target weights. Sells first to free cash.
+
+    A symbol is only traded when its current weight differs from target by more
+    than `band` (fraction of equity), or when the target is to exit completely.
+    """
     eq = broker.equity(prices)
     held = broker.positions()
     orders = []
     for s in set(targets) | set(held):
-        want = int(targets.get(s, 0.0) * eq / prices[s])
-        delta = want - held.get(s, 0.0)
-        if abs(delta) * prices[s] >= min_trade_value or (want == 0 and held.get(s)):
+        tgt = targets.get(s, 0.0)
+        cur_qty = held.get(s, 0.0)
+        cur_w = cur_qty * prices[s] / eq if eq > 0 else 0.0
+        full_exit = tgt == 0.0 and cur_qty > 0
+        if abs(tgt - cur_w) <= band and not full_exit:
+            continue
+        delta = int(tgt * eq / prices[s]) - cur_qty
+        if abs(delta) * prices[s] >= min_trade_value or full_exit:
             orders.append((s, delta))
     fills = []
     for s, d in sorted(orders, key=lambda o: o[1]):  # sells (negative) first
@@ -144,10 +154,19 @@ class AlpacaPaperBroker:
     def equity(self, prices=None):
         return float(self._get("/v2/account")["equity"])
 
+    def peak_equity(self) -> float:
+        """Highest daily equity over the past year, from Alpaca's portfolio history."""
+        h = self._get("/v2/account/portfolio/history?period=1A&timeframe=1D")
+        vals = [v for v in (h.get("equity") or []) if v]
+        return max(vals) if vals else 0.0
+
     def drawdown(self, prices=None):
-        a = self._get("/v2/account")
-        last = float(a.get("last_equity") or a["equity"])
-        return max(0.0, 1 - float(a["equity"]) / last) if last else 0.0
+        eq = self.equity()
+        peak = max(self.peak_equity(), eq)
+        return max(0.0, 1 - eq / peak) if peak else 0.0
+
+    def recent_orders(self, n: int = 20):
+        return self._get(f"/v2/orders?status=all&limit={n}&direction=desc")
 
     def submit(self, symbol, qty, price=None, when=None):
         qty = int(qty)

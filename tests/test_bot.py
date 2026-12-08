@@ -5,7 +5,7 @@ from tradingbot.backtest import run_backtest
 from tradingbot.broker import PaperBroker, rebalance
 from tradingbot.indicators import rsi
 from tradingbot.risk import RiskConfig, target_weights
-from tradingbot.strategies import RsiMeanReversion, SmaCross, TrendRsiCombo
+from tradingbot.strategies import RsiMeanReversion, SmaCross, TrendEnsemble, TrendRsiCombo
 
 
 def bars(prices):
@@ -48,6 +48,21 @@ def test_risk_caps_and_breaker():
     assert target_weights({"A": 1}, {"A": 0.1}, cfg, drawdown=0.5) == {"A": 0.0}
 
 
+def test_risk_hits_portfolio_vol_target():
+    cfg = RiskConfig(max_position=1.0, max_gross=1.0, vol_target=0.10)
+    cov = pd.DataFrame([[0.04, 0.0], [0.0, 0.04]], index=list("AB"), columns=list("AB"))
+    w = target_weights({"A": 1, "B": 1}, {"A": 0.2, "B": 0.2}, cfg, cov=cov)
+    pv = np.sqrt(np.array([w["A"], w["B"]]) @ cov.to_numpy() @ np.array([w["A"], w["B"]]))
+    assert abs(pv - 0.10) < 1e-9
+
+
+def test_rebalance_band_skips_small_drift():
+    b = PaperBroker(persist=False, starting_cash=10_000, slippage_bps=0)
+    rebalance(b, {"A": 0.5}, {"A": 100.0})
+    assert rebalance(b, {"A": 0.52}, {"A": 100.0}, band=0.03) == []
+    assert rebalance(b, {"A": 0.60}, {"A": 100.0}, band=0.03)
+
+
 def test_rebalance_hits_targets():
     b = PaperBroker(persist=False, starting_cash=10_000, slippage_bps=0)
     rebalance(b, {"A": 0.5}, {"A": 100.0})
@@ -59,7 +74,7 @@ def test_rebalance_hits_targets():
 def test_backtest_runs():
     rng = np.random.default_rng(1)
     data = {s: bars(100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, 600)))) for s in "AB"}
-    for strat in (SmaCross(), RsiMeanReversion(), TrendRsiCombo()):
+    for strat in (SmaCross(), RsiMeanReversion(), TrendRsiCombo(), TrendEnsemble()):
         res = run_backtest(data, strat)
         assert len(res.equity) == 600
         assert res.stats["max_drawdown"] <= 0

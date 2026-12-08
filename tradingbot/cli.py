@@ -1,14 +1,17 @@
-"""Command line: python -m tradingbot <backtest|paper|status|reset> ..."""
+"""Command line: python -m tradingbot <backtest|compare|paper|status|report|reset> ...
+
+Defaults come from tradingbot.json; flags override them for one run.
+"""
 from __future__ import annotations
 
 import argparse
 import json
 from pathlib import Path
 
+from . import config
 from .backtest import run_backtest
-from .broker import PaperBroker
+from .broker import AlpacaPaperBroker, PaperBroker
 from .data import fetch_many, latest_price
-from .risk import RiskConfig
 from .runner import make_broker, run_loop, run_once
 from .strategies import STRATEGIES, get_strategy
 
@@ -16,15 +19,16 @@ STATE = "data/paper_account.json"
 
 
 def _common(p):
-    p.add_argument("--symbols", default="SPY,QQQ,TLT,GLD", help="comma separated tickers")
-    p.add_argument("--strategy", default="combo", choices=sorted(STRATEGIES))
-    p.add_argument("--max-position", type=float, default=0.35)
-    p.add_argument("--vol-target", type=float, default=0.15)
-    p.add_argument("--max-drawdown", type=float, default=0.20)
+    p.add_argument("--symbols", help="comma separated tickers (default: tradingbot.json)")
+    p.add_argument("--strategy", choices=sorted(STRATEGIES), help="default: tradingbot.json")
+    p.add_argument("--max-position", type=float)
+    p.add_argument("--vol-target", type=float)
+    p.add_argument("--max-drawdown", type=float)
+    p.add_argument("--band", type=float, help="rebalance band (fraction of equity)")
 
 
-def _risk(a):
-    return RiskConfig(max_position=a.max_position, vol_target=a.vol_target, max_drawdown=a.max_drawdown)
+def _r(x):
+    return {k: round(v, 4) if isinstance(v, float) else v for k, v in x.items()}
 
 
 def main(argv=None):
@@ -33,8 +37,12 @@ def main(argv=None):
 
     b = sub.add_parser("backtest", help="historical simulation")
     _common(b)
-    b.add_argument("--range", default="10y")
+    b.add_argument("--range", default="20y")
     b.add_argument("--cash", type=float, default=100_000)
+
+    c = sub.add_parser("compare", help="backtest every strategy, full period + last 30%% out-of-sample")
+    _common(c)
+    c.add_argument("--range", default="20y")
 
     p = sub.add_parser("paper", help="run paper trading cycle(s)")
     _common(p)
@@ -45,39 +53,74 @@ def main(argv=None):
     p.add_argument("--iterations", type=int, default=0)
 
     sub.add_parser("status", help="show local paper account")
+    sub.add_parser("report", help="show Alpaca paper account: equity, drawdown, positions, recent orders")
     sub.add_parser("reset", help="delete local paper account state")
 
     a = ap.parse_args(argv)
-    syms = [s.strip().upper() for s in getattr(a, "symbols", "").split(",") if s.strip()]
+    cfg = config.load()
+    syms = ([s.strip().upper() for s in a.symbols.split(",") if s.strip()]
+            if getattr(a, "symbols", None) else cfg["symbols"])
+    strat_name = getattr(a, "strategy", None) or cfg["strategy"]
+    risk = config.risk_config(cfg, max_position=getattr(a, "max_position", None),
+                              vol_target=getattr(a, "vol_target", None),
+                              max_drawdown=getattr(a, "max_drawdown", None),
+                              rebalance_band=getattr(a, "band", None))
 
     if a.cmd == "backtest":
         data = fetch_many(syms, range_=a.range, interval="1d")
-        res = run_backtest(data, get_strategy(a.strategy), _risk(a), a.cash)
+        res = run_backtest(data, get_strategy(strat_name), risk, a.cash)
         bh = {s: float(df["close"].iloc[-1] / df["close"].iloc[0] - 1) for s, df in data.items()}
-        print(json.dumps({"strategy": a.strategy, "symbols": syms,
+        print(json.dumps({"strategy": strat_name, "symbols": syms,
                           "period": [str(res.equity.index[0].date()), str(res.equity.index[-1].date())],
-                          "trades": len(res.fills),
-                          **{k: round(v, 4) for k, v in res.stats.items()},
-                          "buy_and_hold_return": {k: round(v, 4) for k, v in bh.items()}}, indent=2))
+                          **_r(res.stats), "buy_and_hold_return": _r(bh)}, indent=2))
+    elif a.cmd == "compare":
+        data = fetch_many(syms, range_=a.range, interval="1d")
+        rows = []
+        for name in sorted(STRATEGIES):
+            res = run_backtest(data, get_strategy(name), risk)
+            cut = int(len(res.equity) * 0.7)
+            from .backtest import compute_stats
+            oos = compute_stats(res.equity.iloc[cut:])
+            rows.append({"strategy": name, "cagr": res.stats["cagr"], "sharpe": res.stats["sharpe"],
+                         "max_dd": res.stats["max_drawdown"], "calmar": res.stats["calmar"],
+                         "trades/yr": res.stats["trades_per_year"],
+                         "oos_cagr": oos["cagr"], "oos_sharpe": oos["sharpe"], "oos_max_dd": oos["max_drawdown"]})
+        print(f"{syms} {a.range}, out-of-sample = last 30% of the period")
+        keys = list(rows[0])
+        print("  ".join(f"{k:>14}" for k in keys))
+        for r in sorted(rows, key=lambda r: -r["calmar"]):
+            print("  ".join(f"{r[k]:>14.3f}" if isinstance(r[k], float) else f"{r[k]:>14}" for k in keys))
     elif a.cmd == "paper":
-        broker = make_broker(a.broker, state_path=STATE, starting_cash=a.cash) if a.broker == "local" else make_broker("alpaca")
-        strat = get_strategy(a.strategy)
+        broker = (make_broker("local", state_path=STATE, starting_cash=a.cash)
+                  if a.broker == "local" else make_broker("alpaca"))
+        strat = get_strategy(strat_name)
         if a.loop:
-            run_loop(syms, strat, broker, _risk(a), a.interval, a.iterations)
+            run_loop(syms, strat, broker, risk, a.interval, a.iterations)
         else:
-            print(json.dumps(run_once(syms, strat, broker, _risk(a)), indent=2))
+            print(json.dumps(run_once(syms, strat, broker, risk), indent=2))
     elif a.cmd == "status":
         if not Path(STATE).exists():
             raise SystemExit("no paper account yet; run `python -m tradingbot paper` first")
         br = PaperBroker(STATE)
         pos = br.positions()
         prices = {s: latest_price(s) for s in pos}
-        eq = br.equity(prices)
-        print(json.dumps({"cash": round(br.acct.cash, 2), "equity": round(eq, 2),
+        print(json.dumps({"cash": round(br.acct.cash, 2), "equity": round(br.equity(prices), 2),
                           "positions": {s: {"qty": q, "price": prices[s], "value": round(q * prices[s], 2)}
                                         for s, q in pos.items()},
-                          "fills": len(br.acct.fills),
-                          "recent_fills": br.acct.fills[-5:]}, indent=2))
+                          "fills": len(br.acct.fills), "recent_fills": br.acct.fills[-5:]}, indent=2))
+    elif a.cmd == "report":
+        br = AlpacaPaperBroker()
+        acct = br._get("/v2/account")
+        eq, peak = float(acct["equity"]), br.peak_equity()
+        print(json.dumps({
+            "equity": eq, "cash": float(acct["cash"]), "peak_equity_1y": peak,
+            "drawdown": round(br.drawdown(), 4),
+            "positions": {p["symbol"]: {"qty": float(p["qty"]), "market_value": float(p["market_value"]),
+                                        "unrealized_pl": float(p["unrealized_pl"])}
+                          for p in br._get("/v2/positions")},
+            "recent_orders": [{k: o.get(k) for k in ("submitted_at", "symbol", "side", "qty",
+                                                     "filled_avg_price", "status")}
+                              for o in br.recent_orders(10)]}, indent=2))
     elif a.cmd == "reset":
         Path(STATE).unlink(missing_ok=True)
         print("paper account reset")

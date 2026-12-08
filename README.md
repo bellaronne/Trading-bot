@@ -4,11 +4,18 @@ A long-only paper-trading bot for ETFs and stocks, with [ruflo](https://github.c
 
 **Paper trading only.** The local broker is fully simulated. The optional Alpaca adapter is hard-wired to `paper-api.alpaca.markets`.
 
+## Live setup
+
+- **Alpaca paper account** traded by an hourly scheduled task (weekdays 9:35–15:35 New York time). Each run starts a fresh cloud session on the `Trading-bot` environment, which holds `ALPACA_API_KEY` / `ALPACA_SECRET_KEY`, and runs `python -m tradingbot paper --broker alpaca`.
+- **`tradingbot.json`** holds the strategy, symbols and risk settings. The scheduled task reads it, so committing a change here changes what trades next hour.
+- `python -m tradingbot report` shows Alpaca equity, drawdown from peak, positions and recent orders.
+
 ## Quick start
 
 ```bash
 pip install pandas numpy requests pytest
-python -m tradingbot backtest --strategy combo            # 10y backtest on SPY,QQQ,TLT,GLD
+python -m tradingbot backtest                             # 20y backtest with tradingbot.json settings
+python -m tradingbot compare                              # all strategies, incl. out-of-sample stats
 python -m tradingbot paper --strategy sma_cross           # one paper-trading cycle
 python -m tradingbot paper --loop --interval 3600         # keep trading hourly
 python -m tradingbot status                               # cash, positions, recent fills
@@ -16,7 +23,7 @@ python -m tradingbot reset                                # wipe the local paper
 python -m pytest -q
 ```
 
-Options: `--symbols SPY,QQQ,...`, `--max-position 0.35`, `--vol-target 0.15`, `--max-drawdown 0.20`.
+Flags override `tradingbot.json` for one run: `--strategy`, `--symbols SPY,QQQ,...`, `--max-position`, `--vol-target`, `--max-drawdown`, `--band`.
 
 To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KEY` and `ALPACA_SECRET_KEY` and pass `--broker alpaca`.
 
@@ -25,8 +32,8 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 | Module | Role |
 |---|---|
 | `tradingbot/data.py` | Daily and 1-minute bars from Yahoo Finance, split/dividend-adjusted, cached in `data/cache/` |
-| `tradingbot/strategies.py` | `sma_cross` (20/100 trend), `rsi_mr` (RSI(2) dip-buying inside a 200-day uptrend), `combo` (50/50) |
-| `tradingbot/risk.py` | Volatility-targeted sizing, per-position cap, gross cap, drawdown circuit breaker |
+| `tradingbot/strategies.py` | `sma_cross` (20/100 trend), `rsi_mr` (RSI(2) dip-buying inside a 200-day uptrend), `combo` (50/50), `trend_ensemble` (8 trend/momentum votes) |
+| `tradingbot/risk.py` | Inverse-vol weights scaled to a portfolio-volatility target using the 60-day covariance, per-position and gross caps, rebalance band, drawdown circuit breaker |
 | `tradingbot/broker.py` | `PaperBroker` (JSON state in `data/paper_account.json`, slippage, whole shares, long-only) and `AlpacaPaperBroker` |
 | `tradingbot/backtest.py` | Signal on bar *t*'s close, fill at bar *t+1*'s open (no look-ahead) |
 | `tradingbot/runner.py` | Live paper cycle; every cycle is logged to `data/paper_log.jsonl` |
@@ -34,3 +41,9 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 ## ruflo
 
 `npx ruflo@3.85.0 init` added `.claude/` (agents, skills, hooks), `.mcp.json` (ruflo MCP server), `.claude-flow/` and `CLAUDE.md`. The `ruflo-neural-trader` and `ruflo-market-data` plugins are enabled in `.claude/settings.json`; Claude Code fetches them from the ruflo marketplace on its next trusted start.
+
+## Changelog
+
+- **2026-12-08 · v0.2.** Portfolio-level vol targeting (covariance-based, 10%); 3% rebalance band (sma_cross: ~435 → ~64 trades/yr); 20-year backtests that include 2008; `compare` with out-of-sample stats; `trend_ensemble` strategy (tested, not adopted: weaker out of sample); Alpaca drawdown now measured from the 1-year equity peak; `report` command; settings moved to `tradingbot.json`; CI runs the tests.
+
+  20y, SPY/QQQ/TLT/GLD, sma_cross: CAGR 8.3%, Sharpe 0.97, max drawdown −16%; last 30% out of sample: CAGR 9.3%, Sharpe 1.05.

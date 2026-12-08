@@ -1,0 +1,12 @@
+{
+  "strategy": "sma_cross",
+  "symbols": ["SPY", "QQQ", "TLT", "GLD"],
+  "risk": {
+    "max_gross": 1.0,
+    "max_position": 0.40,
+    "vol_target": 0.10,
+    "max_drawdown": 0.20,
+    "min_trade_value": 50.0,
+    "rebalance_band": 0.03
+  }
+}

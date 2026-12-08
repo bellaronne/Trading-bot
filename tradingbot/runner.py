@@ -9,7 +9,7 @@ from pathlib import Path
 from .broker import AlpacaPaperBroker, PaperBroker, rebalance
 from .data import fetch_bars, latest_price
 from .indicators import realized_vol
-from .risk import RiskConfig, target_weights
+from .risk import RiskConfig, annualised_cov, target_weights
 from .strategies import Strategy
 
 LOG = Path("data/paper_log.jsonl")
@@ -28,18 +28,21 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
             _log(rec)
             return rec
         broker.cancel_open_orders()  # never stack orders across cycles
-    exposures, vols, prices = {}, {}, {}
+    import pandas as pd
+    exposures, vols, prices, closes = {}, {}, {}, {}
     for s in symbols:
         df = fetch_bars(s, range_="2y", interval="1d")
         exposures[s] = float(strategy.signal(df).iloc[-1])
         vols[s] = float(realized_vol(df["close"]).iloc[-1])
         prices[s] = latest_price(s)
+        closes[s] = df["close"]
+    cov = annualised_cov(pd.DataFrame(closes).dropna())
     for s in broker.positions():  # price anything still held but no longer traded
         prices.setdefault(s, latest_price(s))
 
     dd = broker.drawdown(prices)
-    targets = target_weights(exposures, vols, risk, dd)
-    fills = rebalance(broker, targets, prices, risk.min_trade_value)
+    targets = target_weights(exposures, vols, risk, dd, cov)
+    fills = rebalance(broker, targets, prices, risk.min_trade_value, band=risk.rebalance_band)
     eq = broker.mark(prices)
     if dd >= risk.max_drawdown and isinstance(broker, PaperBroker):
         broker.acct.peak_equity = eq
