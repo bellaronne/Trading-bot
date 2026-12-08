@@ -92,4 +92,35 @@ def carry_trend(closes, diff, lookback: int = 63, threshold: float = 0.5):
     return c.where(c == tr, 0.0)
 
 
-CARRY_STRATEGIES = {"fx_carry": carry_sign, "fx_carry_rank": carry_rank, "fx_carry_trend": carry_trend}
+VIX_OFF = 30.0
+
+
+def load_vix() -> pd.Series:
+    """Daily VIX close indexed by UTC date. Returns empty on failure."""
+    from .data import fetch_bars
+    try:
+        v = fetch_bars("^VIX", range_="20y", interval="1d")["close"]
+    except Exception:
+        return pd.Series(dtype=float)
+    idx = pd.to_datetime(v.index)
+    v.index = (idx.tz_convert("UTC") if idx.tz is not None else idx.tz_localize("UTC")).normalize()
+    return v
+
+
+def carry_vix(closes, diff, threshold: float = 0.5, vix: pd.Series | None = None):
+    """Carry, stepped aside while the VIX is above 30: carry trades unwind
+    together in risk-off panics (2008, 2020). Uses the VIX close of the
+    previous calendar day, so it is always known before the FX bar closes."""
+    s = carry_sign(closes, diff, threshold)
+    vix = load_vix() if vix is None else vix
+    if vix.empty:
+        return s
+    idx = closes.index.tz_convert("UTC") if closes.index.tz is not None else closes.index.tz_localize("UTC")
+    known = idx.normalize() - pd.Timedelta(days=1)
+    v = vix[~vix.index.duplicated(keep="last")]
+    v = v.reindex(v.index.union(known)).ffill().reindex(known).to_numpy()
+    on = np.where(np.isnan(v), 1.0, (v <= VIX_OFF).astype(float))
+    return s.mul(pd.Series(on, index=closes.index), axis=0)
+
+
+CARRY_STRATEGIES = {"fx_carry": carry_sign, "fx_carry_vix": carry_vix, "fx_carry_rank": carry_rank, "fx_carry_trend": carry_trend}

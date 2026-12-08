@@ -228,3 +228,14 @@ def test_deflated_sharpe_penalises_many_trials():
     few = deflated_sharpe(good, {"good": good, **dict(list(noise.items())[:2])})
     many = deflated_sharpe(good, {"good": good, **noise})
     assert many["dsr"] < few["dsr"] and many["n_trials"] == 51
+
+
+def test_carry_vix_steps_aside_in_panics_using_prior_day():
+    from tradingbot.fx_carry import carry_sign, carry_vix
+    idx = pd.date_range("2024-03-01 21:00", periods=6, freq="D", tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["USD_JPY"])
+    diff = pd.DataFrame(4.0, index=idx, columns=["USD_JPY"])
+    vix = pd.Series([15, 15, 45, 15, 15, 15.0], index=idx.normalize())
+    got = carry_vix(closes, diff, vix=vix)["USD_JPY"].tolist()
+    assert got == [1.0, 1.0, 1.0, 0.0, 1.0, 1.0]      # VIX spike on day 3 acts on day 4
+    assert carry_vix(closes, diff, vix=pd.Series(dtype=float)).equals(carry_sign(closes, diff))
