@@ -16,11 +16,12 @@ Do NOT load: the dashboard, `state/`, other weeks' experiments.
    - ETF: `python3 -m tradingbot compare`;
    - forex: `python3 -m tradingbot fx-backtest --timeframe 20y-closes` and `--timeframe 1d`.
    Record full-period and OOS Sharpe, CAGR and max drawdown, plus trades per year for ETF.
-4. Compute the Deflated Sharpe Ratio for both, with `tradingbot.validation.deflated_sharpe` over every variant tried.
+4. Run the shift test from `rules.md` (delay the signal by +1 and +2 bars) and record it.
+5. Compute the Deflated Sharpe Ratio for both, with `tradingbot.validation.deflated_sharpe` over every variant tried.
 
 ## Outputs
 - `experiment.md` -> `output/`, with:
-  - per sleeve, an incumbent-vs-candidate table and the DSRs;
+  - per sleeve, an incumbent-vs-candidate table, the DSRs and the shift-test rows;
   - per sleeve, one line `decision: adopt` or `decision: reject - <rule that failed>`.
 
 ## Check

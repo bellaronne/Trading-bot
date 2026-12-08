@@ -20,7 +20,15 @@ Judge every candidate on 20-year backtests, using both the full period and the l
 - **Both sleeves:**
   - Report the Deflated Sharpe Ratio (`tradingbot/validation.py`, `deflated_sharpe`) for the candidate and the incumbent. Count every variant tested as a trial.
   - When results are close, prefer the higher DSR.
+- Run the lookahead-detector shift test on every candidate (the `lookahead-detector` skill, Step 2): delay its signal by one and two bars. A collapse means reject. Small, smooth degradation passes.
 - At most ONE change per sleeve per week. Prefer simple, well-known ideas to curve-fitting. Don't re-test an idea the Changelog rejected without a new reason.
+
+## Skills to use
+In `.claude/skills/`. Read a skill's SKILL.md when its step comes up.
+- `backtest-expert`: stress-testing method ("find what breaks the least").
+- `lookahead-detector`: timing audit, shift test, live-vs-backtest reconciliation.
+- `walk-forward-validation`: rolling or expanding out-of-sample splits.
+- `quant-review`: reviewing any strategy or execution code change.
 
 ## Git
 - Push only to `claude/cool-mayer-yzxpsu`.
