@@ -133,17 +133,18 @@ def main(argv=None):
     elif a.cmd == "fx-backtest":
         from .backtest import compute_stats
         from .fx import FX_STRATEGIES, PAIRS, FxRisk, fx_backtest, load_closes
+        from .fx_carry import CARRY_STRATEGIES
         from .fx_patterns import PATTERN_STRATEGIES, load_ohlc_hourly
         fxc = cfg.get("fx", {})
         pairs = fxc.get("pairs", PAIRS)
         base = FxRisk(**fxc.get("risk", {}))
         if a.timeframe == "20y-closes":
             # 20 years of Yahoo daily closes: valid for close-only strategies only
-            closes, px, names, periods = load_closes(pairs, "20y"), None, list(FX_STRATEGIES), 252
+            closes, px, names, periods = load_closes(pairs, "20y"), None, list(FX_STRATEGIES) + list(CARRY_STRATEGIES), 252
         else:
             px = load_ohlc_hourly(pairs, a.timeframe)
             closes = px["close"]
-            names = list(FX_STRATEGIES) + list(PATTERN_STRATEGIES)
+            names = list(FX_STRATEGIES) + list(CARRY_STRATEGIES) + list(PATTERN_STRATEGIES)
             periods = {"1h": 6000, "4h": 1500, "1d": 260}[a.timeframe]
             base.cov_window = {"1h": 240, "4h": 120, "1d": 60}[a.timeframe]
         print(f"{list(closes.columns)} {a.timeframe}: {closes.index[0].date()}..{closes.index[-1].date()}, "

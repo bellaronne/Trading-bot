@@ -16,7 +16,7 @@
     "rebalance_band": 0.03
   },
   "fx": {
-    "strategy": "fx_trend_daily",
+    "strategy": "fx_carry",
     "pairs": [
       "EUR_USD",
       "GBP_USD",

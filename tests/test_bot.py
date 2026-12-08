@@ -184,3 +184,36 @@ def test_fvg_detects_bullish_gap_and_trades_it():
     assert mom.iloc[22] == 1.0 and mom.iloc[:22].eq(0).all()
     fade = fvg(px, "fade")["EUR_USD"]
     assert fade.iloc[22] == -1.0
+
+
+def _fake_rates():
+    idx = pd.to_datetime(["2023-01-01", "2024-01-01"]).tz_localize("UTC")
+    return pd.DataFrame({"USD": [4.0, 5.0], "EUR": [2.0, 3.0], "JPY": [0.0, 0.1],
+                         "AUD": [3.0, 4.5]}, index=idx)
+
+
+def test_carry_signals_follow_rate_differentials():
+    from tradingbot.fx_carry import carry_rank, carry_sign, rate_diff
+    idx = pd.date_range("2024-02-01", periods=30, freq="D", tz="UTC")
+    pairs = ["EUR_USD", "USD_JPY", "AUD_USD"]
+    closes = pd.DataFrame(1.0, index=idx, columns=pairs)
+    d = rate_diff(pairs, idx, _fake_rates())
+    assert d.iloc[-1].round(6).to_dict() == {"EUR_USD": -2.0, "USD_JPY": 4.9, "AUD_USD": -0.5}
+    s = carry_sign(closes, d).iloc[-1]
+    assert (s["EUR_USD"], s["USD_JPY"], s["AUD_USD"]) == (-1.0, 1.0, 0.0)
+    r = carry_rank(closes, d, k=1).iloc[-1]   # AUD yields most, JPY least
+    assert (r["AUD_USD"], r["USD_JPY"], r["EUR_USD"]) == (1.0, 1.0, 0.0)
+
+
+def test_sim_fx_broker_accrues_financing(tmp_path, monkeypatch):
+    from tradingbot import fx_carry
+    from tradingbot.fx import SimFxBroker
+    monkeypatch.setattr(fx_carry, "load_rates", _fake_rates)
+    b = SimFxBroker(str(tmp_path / "fx.json"), spread_bps=0)
+    b._px = {"USD_JPY": 150.0}
+    t0 = pd.Timestamp("2024-03-01", tz="UTC")
+    assert b.accrue_financing(t0) == 0.0          # first call only sets the clock
+    b.market_order("USD_JPY", 100_000)            # long USD vs JPY: earn 4.9% - 0.5% markup
+    got = b.accrue_financing(t0 + pd.Timedelta(days=365))
+    assert abs(got - 100_000 * (0.049 - fx_carry.SWAP_MARKUP)) < 1e-6
+    assert abs(b.st["cash"] - 100_000 - got) < 1e-6

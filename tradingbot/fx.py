@@ -82,11 +82,14 @@ FX_STRATEGIES = {"fx_tsmom": fx_tsmom, "fx_breakout": fx_breakout, "fx_rsi2": fx
 def fx_signal(name: str, closes: pd.DataFrame, ohlc: dict | None = None) -> pd.DataFrame:
     """Exposures for a strategy name; "a+b" blends equally. OHLC strategies
     (fx_patterns) need the ohlc panel."""
+    from .fx_carry import CARRY_STRATEGIES, rate_diff
     from .fx_patterns import PATTERN_STRATEGIES
     parts = name.split("+")
     sigs = []
     for p in parts:
-        if p in PATTERN_STRATEGIES:
+        if p in CARRY_STRATEGIES:
+            sigs.append(CARRY_STRATEGIES[p](closes, rate_diff(list(closes.columns), closes.index)))
+        elif p in PATTERN_STRATEGIES:
             if ohlc is None:
                 raise ValueError(f"{p} needs OHLC candles")
             sigs.append(PATTERN_STRATEGIES[p](ohlc).reindex(closes.index).fillna(0.0))
@@ -134,7 +137,7 @@ def load_closes(pairs=PAIRS, range_: str = "20y") -> pd.DataFrame:
 
 def fx_backtest(closes: pd.DataFrame, strategy: str, risk: FxRisk | None = None,
                 cost_bps: float = 1.5, cash: float = 100_000.0, ohlc: dict | None = None,
-                periods: int = 252):
+                periods: int = 252, financing: bool = True):
     """Positions set at close t earn the close-to-close return of t+1.
     Cost: cost_bps of notional traded (spread + slippage)."""
     risk = risk or FxRisk()
@@ -149,6 +152,9 @@ def fx_backtest(closes: pd.DataFrame, strategy: str, risk: FxRisk | None = None,
     held = W.shift(1).fillna(0.0)
     turnover = (W - W.shift(1).fillna(0.0)).abs().sum(axis=1)
     daily = (held * rets).sum(axis=1) - turnover.shift(1).fillna(0.0) * cost_bps / 10_000
+    if financing:  # interest earned/paid on held positions (rollover), net of broker markup
+        from .fx_carry import financing_returns, rate_diff
+        daily = daily + financing_returns(held, rate_diff(list(closes.columns), closes.index), periods)
     equity = cash * (1 + daily).cumprod()
     trades = int(((W - W.shift(1).fillna(0.0)).abs() > 0.02).sum().sum())
     return equity, W, trades
@@ -217,7 +223,8 @@ class SimFxBroker:
 
     Prices come from Yahoo Finance; market orders fill at the latest quote plus
     half the spread. Positions are in units of the pair's base currency and P&L
-    is booked in USD. Swap/financing is not modelled. State persists to a JSON
+    is booked in USD. Overnight financing (swap) accrues daily from interbank
+    rate differentials minus a broker markup. State persists to a JSON
     file that the scheduled run commits back to the repository."""
 
     def __init__(self, state_path: str = "state/fx_paper_account.json",
@@ -286,6 +293,25 @@ class SimFxBroker:
         self.st["fills"].append(fill)
         return {"orderFillTransaction": {"price": fill["price"]}}
 
+    def accrue_financing(self, now=None) -> float:
+        """Book swap income/cost on open positions since the last accrual."""
+        from .fx_carry import SWAP_MARKUP, load_rates
+        now = now or pd.Timestamp.now(tz="UTC")
+        last = self.st.get("last_accrual")
+        self.st["last_accrual"] = now.isoformat()
+        if not last or not self.st["positions"]:
+            return 0.0
+        years = max((now - pd.Timestamp(last)).total_seconds(), 0) / (365 * 86400)
+        rates = load_rates().iloc[-1]
+        total = 0.0
+        for pair, pos in self.st["positions"].items():
+            b, q = pair.split("_")
+            notional = pos["units"] * usd_per_unit(pair, self.price(pair))
+            total += (notional * (rates[b] - rates[q]) / 100 - abs(notional) * SWAP_MARKUP) * years
+        self.st["cash"] += total
+        self.st["financing_total"] = round(self.st.get("financing_total", 0.0) + total, 2)
+        return total
+
     def save(self):
         import json
         from datetime import datetime, timezone
@@ -315,6 +341,7 @@ def fx_run_once(cfg: dict, broker=None) -> dict:
     strat = fx.get("strategy", "fx_trend_daily")
     risk = FxRisk(**fx.get("risk", {}))
     br = broker or SimFxBroker()
+    financing = br.accrue_financing() if hasattr(br, "accrue_financing") else 0.0
     closes = br.daily_closes(pairs)
     rets = closes.pct_change().fillna(0.0)
     sig = fx_signal(strat, closes).iloc[-1]
@@ -336,7 +363,7 @@ def fx_run_once(cfg: dict, broker=None) -> dict:
     if hasattr(br, "save"):
         br.save()
     rec = {"time": datetime.now(timezone.utc).isoformat(), "sleeve": "fx", "strategy": strat,
-           "nav": round(br.nav(), 2), "positions": br.positions(), "signals": sig.round(3).to_dict(), "target_weights": tgt.round(3).to_dict(),
+           "nav": round(br.nav(), 2), "financing": round(financing, 2), "positions": br.positions(), "signals": sig.round(3).to_dict(), "target_weights": tgt.round(3).to_dict(),
            "orders": orders}
     log = Path("data/fx_log.jsonl"); log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a") as fh:
