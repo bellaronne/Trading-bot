@@ -13,3 +13,7 @@ __pycache__/
 .swarm/*.db
 .swarm/*.db.*
 dashboard/
+.claude-flow/policy/
+.claude-flow/harness-active-policy.json
+.claude/proven-config.json
+.claude/.proven-config-version
