@@ -4,7 +4,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 
 | Job | When | Runs | Session |
 |---|---|---|---|
-| ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report` | fresh |
+| ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
 | Forex cycle | 16:50 | `python3 -m tradingbot fx-paper`, then `fx-report`; commits only `state/fx_paper_account.json` | fresh |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
@@ -20,7 +20,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 ## Alert rule
 Send one push notification only when something needs attention:
 - a cycle errored or didn't run;
-- orders were rejected;
+- orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
 - the forex cycle did not run today (no `fx` commit);
 - a strategy or setting changed, or you fixed a bug.

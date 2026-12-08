@@ -49,6 +49,11 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.15.** **Overnight sleeve, owner request: at least 2 trades a day.** 15% of equity buys QQQ and SMH (half each) at the 15:35 ET hourly run and sells at the 09:35 run, capturing the close-to-open drift of US equity ETFs. That is 4 trades a day. The core trend book is scaled to 85%, and the account is never levered. If the drawdown breaker trips, everything goes flat, the sleeve included. Config is `"overnight"` in `tradingbot.json`.
+  - **Last 2 years, real hourly timing (buy 15:30, sell next 09:30), at 2 bp per side:** QQQ Sharpe 0.73, SMH 1.43, about 56% of nights win.
+  - **20-year daily proxy, 2 bp per side:** the edge is thin (SPY −0.15, QQQ 0.13, SMH 0.32 Sharpe) and dies at about 4 bp.
+  - **Combined 85/15 vs core only, 20 years:** CAGR 10.7% → 9.7%, Sharpe 1.01 → 0.98, max drawdown −26% → −23%, Calmar 0.41 → 0.43. Recent Sharpe 1.29 → 1.27.
+  - **Trade-off:** adopted for the trade-frequency goal at a bounded cost. The weekly review should track the sleeve's real fills against the backtest (`lookahead-detector` step 4) and shrink it if slippage exceeds about 2 bp per side.
 - **2026-12-08 · v0.14.** **ETF sleeve: added UUP (US dollar index ETF), adopted.** Trend-following works better with more uncorrelated markets, and the dollar trends up when stocks and bonds fall together, as in 2022.
   - **Before → after:**
     - Recent 30%: Sharpe 1.11 → 1.29, max drawdown −20% → −12%, Calmar 0.75 → 1.18, return per year 15.0% → 14.2%.

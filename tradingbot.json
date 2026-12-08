@@ -6,7 +6,7 @@
     "SMH",
     "TLT",
     "GLD",
-  "UUP"
+    "UUP"
   ],
   "risk": {
     "max_gross": 1.0,
@@ -33,5 +33,13 @@
       "max_pair": 1.0,
       "band": 0.25
     }
+  },
+  "overnight": {
+    "symbols": [
+      "QQQ",
+      "SMH"
+    ],
+    "weight": 0.15,
+    "buy_hour": 15
   }
 }

@@ -269,3 +269,19 @@ def test_cot_crowding_maps_currencies_to_pair_direction():
     closes = pd.DataFrame(1.0, index=idx, columns=["EUR_USD", "USD_JPY"])
     c = crowded(closes, cot).iloc[-1]
     assert c["EUR_USD"] == 1.0 and c["USD_JPY"] == -1.0   # long JPY = short USD_JPY
+
+
+def test_overnight_sleeve_buys_last_run_and_sells_first_run():
+    from tradingbot.runner import combine_targets, overnight_weights
+    cfg = {"symbols": ["QQQ", "SMH"], "weight": 0.2, "buy_hour": 15}
+    late = pd.Timestamp("2026-12-08 15:35", tz="America/New_York")
+    early = pd.Timestamp("2026-12-09 09:35", tz="America/New_York")
+    assert overnight_weights(cfg, late) == {"QQQ": 0.1, "SMH": 0.1}
+    assert overnight_weights(cfg, early) == {"QQQ": 0.0, "SMH": 0.0}
+    core = {"SPY": 0.5, "QQQ": 0.5}
+    t = combine_targets(core, overnight_weights(cfg, late), 0.2)
+    assert abs(t["QQQ"] - 0.5) < 1e-9 and abs(t["SPY"] - 0.4) < 1e-9 and abs(t["SMH"] - 0.1) < 1e-9
+    assert abs(sum(t.values()) - 1.0) < 1e-9          # never levered
+    t2 = combine_targets(core, overnight_weights(cfg, early), 0.2)
+    assert t2["SMH"] == 0.0 and abs(t2["QQQ"] - 0.4) < 1e-9
+    assert combine_targets(core, {}, 0.0) == core

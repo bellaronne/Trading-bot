@@ -104,9 +104,9 @@ def main(argv=None):
                   if a.broker == "local" else make_broker("alpaca"))
         strat = get_strategy(strat_name)
         if a.loop:
-            run_loop(syms, strat, broker, risk, a.interval, a.iterations)
+            run_loop(syms, strat, broker, risk, a.interval, a.iterations, cfg.get("overnight"))
         else:
-            print(json.dumps(run_once(syms, strat, broker, risk), indent=2))
+            print(json.dumps(run_once(syms, strat, broker, risk, cfg.get("overnight")), indent=2))
     elif a.cmd == "status":
         if not Path(STATE).exists():
             raise SystemExit("no paper account yet; run `python -m tradingbot paper` first")
