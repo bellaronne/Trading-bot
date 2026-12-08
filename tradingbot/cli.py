@@ -52,8 +52,10 @@ def main(argv=None):
     p.add_argument("--interval", type=int, default=3600)
     p.add_argument("--iterations", type=int, default=0)
 
-    fb = sub.add_parser("fx-backtest", help="backtest every forex strategy (daily, long/short)")
-    fb.add_argument("--range", default="20y")
+    fb = sub.add_parser("fx-backtest", help="backtest every forex strategy (long/short)")
+    fb.add_argument("--timeframe", choices=["1d", "4h", "1h", "20y-closes"], default="1d",
+                    help="1d/4h/1h: clean candles rebuilt from hourly data (~2 years, all strategies); "
+                         "20y-closes: 20 years of daily closes (close-only strategies)")
     fp = sub.add_parser("fx-paper", help="run one daily forex cycle")
     fp.add_argument("--broker", choices=["sim", "oanda"], default="sim",
                     help="sim = self-hosted paper account in state/ (default); oanda = OANDA practice")
@@ -129,19 +131,29 @@ def main(argv=None):
                                                      "filled_avg_price", "status")}
                               for o in br.recent_orders(10)]}, indent=2))
     elif a.cmd == "fx-backtest":
-        from .fx import FX_STRATEGIES, FxRisk, fx_backtest, load_closes
         from .backtest import compute_stats
+        from .fx import FX_STRATEGIES, PAIRS, FxRisk, fx_backtest, load_closes
+        from .fx_patterns import PATTERN_STRATEGIES, load_ohlc_hourly
         fxc = cfg.get("fx", {})
-        from .fx import PAIRS
-        closes = load_closes(fxc.get("pairs", PAIRS), a.range)
-        risk_fx = FxRisk(**fxc.get("risk", {}))
-        print(f"{list(closes.columns)} {a.range}, out-of-sample = last 30%, cost 1.5 bps per trade")
-        for name in FX_STRATEGIES:
-            eq, _, trades = fx_backtest(closes, name, risk_fx)
-            st, oos = compute_stats(eq), compute_stats(eq.iloc[int(len(eq) * 0.7):])
+        pairs = fxc.get("pairs", PAIRS)
+        base = FxRisk(**fxc.get("risk", {}))
+        if a.timeframe == "20y-closes":
+            # 20 years of Yahoo daily closes: valid for close-only strategies only
+            closes, px, names, periods = load_closes(pairs, "20y"), None, list(FX_STRATEGIES), 252
+        else:
+            px = load_ohlc_hourly(pairs, a.timeframe)
+            closes = px["close"]
+            names = list(FX_STRATEGIES) + list(PATTERN_STRATEGIES)
+            periods = {"1h": 6000, "4h": 1500, "1d": 260}[a.timeframe]
+            base.cov_window = {"1h": 240, "4h": 120, "1d": 60}[a.timeframe]
+        print(f"{list(closes.columns)} {a.timeframe}: {closes.index[0].date()}..{closes.index[-1].date()}, "
+              f"recent = last 30%, cost 1.5 bp per trade")
+        for name in names:
+            eq, _, trades = fx_backtest(closes, name, base, ohlc=px, periods=periods)
+            st, oos = compute_stats(eq, periods), compute_stats(eq.iloc[int(len(eq) * 0.7):], periods)
             live = " (live)" if name == fxc.get("strategy") else ""
-            print(f"{name + live:24s} cagr {st['cagr']:7.2%}  sharpe {st['sharpe']:5.2f}  max_dd {st['max_drawdown']:7.2%}  "
-                  f"trades/yr {trades / (len(eq) / 252):5.0f} | recent cagr {oos['cagr']:7.2%} sharpe {oos['sharpe']:5.2f}")
+            print(f"{name + live:28s} cagr {st['cagr']:7.2%}  sharpe {st['sharpe']:5.2f}  max_dd {st['max_drawdown']:7.2%}  "
+                  f"trades/yr {trades / (len(eq) / periods):5.0f} | recent cagr {oos['cagr']:7.2%} sharpe {oos['sharpe']:5.2f}")
     elif a.cmd == "fx-paper":
         from .fx import OandaPractice, SimFxBroker, fx_run_once
         print(json.dumps(fx_run_once(cfg, OandaPractice() if a.broker == "oanda" else SimFxBroker()), indent=2))

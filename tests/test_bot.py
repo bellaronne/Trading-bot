@@ -149,3 +149,38 @@ def test_sim_fx_broker_accounting(tmp_path):
     assert b.positions()["EUR_USD"] == -5_000 and b.st["positions"]["EUR_USD"]["avg"] == 1.12
     b.save()
     assert SimFxBroker(str(tmp_path / "fx.json")).positions() == b.positions()
+
+
+def _ohlc_panel(n=400, seed=5):
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range("2024-01-01", periods=n, freq="D", tz="UTC")
+    c = pd.DataFrame({p: 1.1 * np.exp(np.cumsum(rng.normal(0, 0.006, n))) for p in ("EUR_USD", "GBP_USD")}, index=idx)
+    o = c.shift().fillna(c.iloc[0])
+    wig = pd.DataFrame(np.abs(rng.normal(0, 0.003, c.shape)), index=idx, columns=c.columns)
+    return {"open": o, "close": c, "high": np.maximum(o, c) * (1 + wig), "low": np.minimum(o, c) * (1 - wig)}
+
+
+def test_pattern_strategies_have_no_lookahead():
+    from tradingbot.fx_patterns import PATTERN_STRATEGIES
+    px = _ohlc_panel()
+    cut = {k: v.iloc[:300] for k, v in px.items()}
+    for name, fn in PATTERN_STRATEGIES.items():
+        full, part = fn(px), fn(cut)
+        assert (full.iloc[:300].round(9) == part.round(9)).all().all(), name
+        assert set(np.unique(full.to_numpy())) <= {-1.0, 0.0, 1.0}, name
+
+
+def test_fvg_detects_bullish_gap_and_trades_it():
+    from tradingbot.fx_patterns import fvg
+    idx = pd.date_range("2024-01-01", periods=40, freq="D", tz="UTC")
+    c = np.r_[np.full(20, 1.00), [1.00, 1.03, 1.06], np.full(17, 1.06)]
+    o = np.r_[c[0], c[:-1]]
+    h = np.maximum(o, c) + 0.002
+    l = np.minimum(o, c) - 0.002
+    # candle 22's low (1.058) is above candle 20's high (1.002): bullish gap
+    px = {k: pd.DataFrame({"EUR_USD": v}, index=idx) for k, v in
+          (("open", o), ("high", h), ("low", l), ("close", c))}
+    mom = fvg(px, "momentum")["EUR_USD"]
+    assert mom.iloc[22] == 1.0 and mom.iloc[:22].eq(0).all()
+    fade = fvg(px, "fade")["EUR_USD"]
+    assert fade.iloc[22] == -1.0

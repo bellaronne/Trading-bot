@@ -79,11 +79,20 @@ FX_STRATEGIES = {"fx_tsmom": fx_tsmom, "fx_breakout": fx_breakout, "fx_rsi2": fx
                  "fx_reversal": fx_reversal, "fx_trend_daily": fx_trend_daily}
 
 
-def fx_signal(name: str, closes: pd.DataFrame) -> pd.DataFrame:
-    if "+" in name:  # equal-weight blend, e.g. "fx_tsmom+fx_rsi2"
-        parts = name.split("+")
-        return sum(FX_STRATEGIES[p](closes) for p in parts) / len(parts)
-    return FX_STRATEGIES[name](closes)
+def fx_signal(name: str, closes: pd.DataFrame, ohlc: dict | None = None) -> pd.DataFrame:
+    """Exposures for a strategy name; "a+b" blends equally. OHLC strategies
+    (fx_patterns) need the ohlc panel."""
+    from .fx_patterns import PATTERN_STRATEGIES
+    parts = name.split("+")
+    sigs = []
+    for p in parts:
+        if p in PATTERN_STRATEGIES:
+            if ohlc is None:
+                raise ValueError(f"{p} needs OHLC candles")
+            sigs.append(PATTERN_STRATEGIES[p](ohlc).reindex(closes.index).fillna(0.0))
+        else:
+            sigs.append(FX_STRATEGIES[p](closes))
+    return sum(sigs) / len(sigs)
 
 
 # ---------------------------------------------------------------- sizing
@@ -97,13 +106,13 @@ class FxRisk:
     band: float = 0.25           # only re-size a pair when its weight moves this much (or flips side)
 
 
-def fx_weights(sig_row: pd.Series, rets_window: pd.DataFrame, risk: FxRisk) -> pd.Series:
-    vol = rets_window.std() * np.sqrt(252)
+def fx_weights(sig_row: pd.Series, rets_window: pd.DataFrame, risk: FxRisk, periods: int = 252) -> pd.Series:
+    vol = rets_window.std() * np.sqrt(periods)
     inv = (1 / vol).replace([np.inf, -np.inf], 0).fillna(0)
     w = sig_row * inv / max(inv.sum(), 1e-12)
     if (w.abs().sum()) == 0:
         return w * 0
-    cov = rets_window.cov() * 252
+    cov = rets_window.cov() * periods
     pv = float(np.sqrt(max(w @ cov @ w, 0)))
     w = w * (risk.vol_target / pv if pv > 0 else 0)
     w = w.clip(-risk.max_pair, risk.max_pair)
@@ -124,16 +133,17 @@ def load_closes(pairs=PAIRS, range_: str = "20y") -> pd.DataFrame:
 
 
 def fx_backtest(closes: pd.DataFrame, strategy: str, risk: FxRisk | None = None,
-                cost_bps: float = 1.5, cash: float = 100_000.0):
+                cost_bps: float = 1.5, cash: float = 100_000.0, ohlc: dict | None = None,
+                periods: int = 252):
     """Positions set at close t earn the close-to-close return of t+1.
     Cost: cost_bps of notional traded (spread + slippage)."""
     risk = risk or FxRisk()
     rets = closes.pct_change().fillna(0.0)
-    sig = fx_signal(strategy, closes)
+    sig = fx_signal(strategy, closes, ohlc)
     W = pd.DataFrame(0.0, index=closes.index, columns=closes.columns)
     cur = pd.Series(0.0, index=closes.columns)
     for i in range(risk.cov_window, len(closes)):
-        tgt = fx_weights(sig.iloc[i], rets.iloc[i - risk.cov_window + 1:i + 1], risk)
+        tgt = fx_weights(sig.iloc[i], rets.iloc[i - risk.cov_window + 1:i + 1], risk, periods)
         cur = apply_band(cur, tgt, risk.band)
         W.iloc[i] = cur
     held = W.shift(1).fillna(0.0)
@@ -231,11 +241,14 @@ class SimFxBroker:
         return self._px[pair]
 
     def daily_closes(self, pairs, count: int = 300) -> pd.DataFrame:
-        """Yahoo daily closes with today's bar set to the live price."""
-        df = load_closes(pairs, "2y").iloc[-count:].copy()
-        for p in pairs:
-            df.iloc[-1, df.columns.get_loc(p)] = self.price(p)
-        return df
+        """Daily closes at the 17:00 New York roll, rebuilt from clean hourly
+        data (Yahoo's own daily FX candles are start-of-day snapshots), plus
+        the live price as the close of the day still forming."""
+        from .fx_patterns import load_ohlc_hourly
+        df = load_ohlc_hourly(pairs, "1d")["close"].iloc[-(count - 1):]
+        now = pd.Timestamp.now(tz="UTC")
+        live = pd.DataFrame({p: [self.price(p)] for p in pairs}, index=[now])
+        return pd.concat([df, live])
 
     # account
     def _unreal_usd(self, pair: str, pos: dict) -> float:
