@@ -21,7 +21,15 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 Send one push notification only when something needs attention:
 - a cycle errored or didn't run;
 - orders were rejected;
-- a sleeve's drawdown exceeds 15%;
-- a strategy or setting changed.
+- a sleeve's drawdown reaches 10%;
+- the forex cycle did not run today (no `fx` commit);
+- a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
+
+## Daily health check, step by step
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
+2. Refresh the dashboard, as in Dashboard above. Then check the artifact's `data/users/u_XINEgwNFNH1rdb35DhgPcA/runs` for faults.
+3. Run `python3 -m tradingbot report` and `python3 -m tradingbot fx-report`.
+4. Fix clear bugs yourself: tests must pass, follow the Git section of [rules](rules.md), and add a Changelog note.
+5. Apply the alert rule. End with a two-line summary covering both sleeves.
