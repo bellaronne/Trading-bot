@@ -1,0 +1,65 @@
+import numpy as np
+import pandas as pd
+
+from tradingbot.backtest import run_backtest
+from tradingbot.broker import PaperBroker, rebalance
+from tradingbot.indicators import rsi
+from tradingbot.risk import RiskConfig, target_weights
+from tradingbot.strategies import RsiMeanReversion, SmaCross, TrendRsiCombo
+
+
+def bars(prices):
+    idx = pd.date_range("2020-01-01", periods=len(prices), freq="B", tz="UTC")
+    p = pd.Series(prices, index=idx, dtype=float)
+    return pd.DataFrame({"open": p, "high": p * 1.01, "low": p * 0.99, "close": p, "volume": 1e6})
+
+
+def test_rsi_bounds():
+    r = rsi(pd.Series(np.random.default_rng(0).normal(0, 1, 300).cumsum() + 100)).dropna()
+    assert r.between(0, 100).all()
+
+
+def test_sma_cross_has_no_lookahead():
+    df = bars(np.linspace(100, 200, 300))
+    full = SmaCross().signal(df)
+    for t in (150, 220, 299):
+        assert SmaCross().signal(df.iloc[: t + 1]).iloc[-1] == full.iloc[t]
+
+
+def test_uptrend_goes_long():
+    df = bars(np.linspace(100, 200, 300))
+    assert SmaCross().signal(df).iloc[-1] == 1.0
+
+
+def test_broker_long_only_and_cash():
+    b = PaperBroker(persist=False, starting_cash=1000, slippage_bps=0)
+    assert b.submit("X", 5, 100).qty == 5
+    assert b.acct.cash == 500
+    assert b.submit("X", 100, 100).qty == 5  # capped by cash
+    assert b.submit("X", -50, 100).qty == 10  # cannot sell more than held
+    assert b.positions() == {}
+    assert b.acct.cash == 1000
+
+
+def test_risk_caps_and_breaker():
+    cfg = RiskConfig(max_position=0.3)
+    w = target_weights({"A": 1, "B": 1}, {"A": 0.10, "B": 0.30}, cfg)
+    assert w["A"] <= 0.3 and w["B"] < w["A"]
+    assert target_weights({"A": 1}, {"A": 0.1}, cfg, drawdown=0.5) == {"A": 0.0}
+
+
+def test_rebalance_hits_targets():
+    b = PaperBroker(persist=False, starting_cash=10_000, slippage_bps=0)
+    rebalance(b, {"A": 0.5}, {"A": 100.0})
+    assert b.positions() == {"A": 50}
+    rebalance(b, {"A": 0.0}, {"A": 100.0})
+    assert b.positions() == {}
+
+
+def test_backtest_runs():
+    rng = np.random.default_rng(1)
+    data = {s: bars(100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, 600)))) for s in "AB"}
+    for strat in (SmaCross(), RsiMeanReversion(), TrendRsiCombo()):
+        res = run_backtest(data, strat)
+        assert len(res.equity) == 600
+        assert res.stats["max_drawdown"] <= 0

@@ -1,0 +1,60 @@
+"""One paper-trading cycle: pull fresh data, compute targets, rebalance, log."""
+from __future__ import annotations
+
+import json
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from .broker import AlpacaPaperBroker, PaperBroker, rebalance
+from .data import fetch_bars, latest_price
+from .indicators import realized_vol
+from .risk import RiskConfig, target_weights
+from .strategies import Strategy
+
+LOG = Path("data/paper_log.jsonl")
+
+
+def make_broker(kind: str, **kw):
+    return AlpacaPaperBroker() if kind == "alpaca" else PaperBroker(**kw)
+
+
+def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | None = None) -> dict:
+    risk = risk or RiskConfig()
+    exposures, vols, prices = {}, {}, {}
+    for s in symbols:
+        df = fetch_bars(s, range_="2y", interval="1d")
+        exposures[s] = float(strategy.signal(df).iloc[-1])
+        vols[s] = float(realized_vol(df["close"]).iloc[-1])
+        prices[s] = latest_price(s)
+    for s in broker.positions():  # price anything still held but no longer traded
+        prices.setdefault(s, latest_price(s))
+
+    dd = broker.drawdown(prices)
+    targets = target_weights(exposures, vols, risk, dd)
+    fills = rebalance(broker, targets, prices, risk.min_trade_value)
+    eq = broker.mark(prices)
+    if dd >= risk.max_drawdown and isinstance(broker, PaperBroker):
+        broker.acct.peak_equity = eq
+    broker.save()
+
+    record = {"time": datetime.now(timezone.utc).isoformat(), "strategy": strategy.name,
+              "equity": round(eq, 2), "drawdown": round(dd, 4),
+              "signals": exposures, "targets": {k: round(v, 4) for k, v in targets.items()},
+              "prices": prices, "fills": [f.__dict__ for f in fills],
+              "positions": broker.positions()}
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open("a") as fh:
+        fh.write(json.dumps(record) + "\n")
+    return record
+
+
+def run_loop(symbols, strategy, broker, risk=None, interval_s: int = 3600, iterations: int = 0):
+    n = 0
+    while True:
+        rec = run_once(symbols, strategy, broker, risk)
+        print(json.dumps({k: rec[k] for k in ("time", "equity", "targets", "fills")}))
+        n += 1
+        if iterations and n >= iterations:
+            return
+        time.sleep(interval_s)
