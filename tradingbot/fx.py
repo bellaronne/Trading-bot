@@ -202,6 +202,86 @@ class OandaPractice:
 
 
 
+class SimFxBroker:
+    """Self-hosted forex paper account (no broker account needed).
+
+    Prices come from Yahoo Finance; market orders fill at the latest quote plus
+    half the spread. Positions are in units of the pair's base currency and P&L
+    is booked in USD. Swap/financing is not modelled. State persists to a JSON
+    file that the scheduled run commits back to the repository."""
+
+    def __init__(self, state_path: str = "state/fx_paper_account.json",
+                 starting_cash: float = 100_000.0, spread_bps: float = 1.5):
+        import json
+        from pathlib import Path
+        self.path = Path(state_path)
+        self.half_spread = spread_bps / 2 / 10_000
+        if self.path.exists():
+            self.st = json.loads(self.path.read_text())
+        else:
+            self.st = {"cash": starting_cash, "start": starting_cash, "positions": {},
+                       "fills": [], "nav_history": []}
+        self._px: dict[str, float] = {}
+
+    # prices
+    def price(self, pair: str) -> float:
+        if pair not in self._px:
+            from .data import latest_price
+            self._px[pair] = latest_price(yahoo_symbol(pair))
+        return self._px[pair]
+
+    def daily_closes(self, pairs, count: int = 300) -> pd.DataFrame:
+        """Yahoo daily closes with today's bar set to the live price."""
+        df = load_closes(pairs, "2y").iloc[-count:].copy()
+        for p in pairs:
+            df.iloc[-1, df.columns.get_loc(p)] = self.price(p)
+        return df
+
+    # account
+    def _unreal_usd(self, pair: str, pos: dict) -> float:
+        px = self.price(pair)
+        pl_quote = pos["units"] * (px - pos["avg"])
+        return pl_quote if pair.endswith("_USD") else pl_quote / px
+
+    def nav(self) -> float:
+        return self.st["cash"] + sum(self._unreal_usd(p, pos) for p, pos in self.st["positions"].items())
+
+    def positions(self) -> dict[str, float]:
+        return {p: pos["units"] for p, pos in self.st["positions"].items() if pos["units"]}
+
+    def market_order(self, pair: str, units: int) -> dict:
+        from datetime import datetime, timezone
+        mid = self.price(pair)
+        px = mid * (1 + self.half_spread if units > 0 else 1 - self.half_spread)
+        pos = self.st["positions"].get(pair, {"units": 0, "avg": 0.0})
+        u0, u1 = pos["units"], pos["units"] + units
+        to_usd = (lambda q: q) if pair.endswith("_USD") else (lambda q: q / px)
+        if u0 == 0 or (u0 > 0) == (units > 0):           # open or add: new average price
+            pos["avg"] = (u0 * pos["avg"] + units * px) / u1 if u1 else 0.0
+        else:                                             # reduce, close or flip: realise P&L
+            closed = min(abs(units), abs(u0)) * (1 if u0 > 0 else -1)
+            self.st["cash"] += to_usd(closed * (px - pos["avg"]))
+            if abs(units) > abs(u0):
+                pos["avg"] = px                           # flipped: remainder opens at fill
+        pos["units"] = u1
+        if u1 == 0:
+            self.st["positions"].pop(pair, None)
+        else:
+            self.st["positions"][pair] = pos
+        fill = {"time": datetime.now(timezone.utc).isoformat(), "pair": pair, "units": units,
+                "price": round(px, 6)}
+        self.st["fills"].append(fill)
+        return {"orderFillTransaction": {"price": fill["price"]}}
+
+    def save(self):
+        import json
+        from datetime import datetime, timezone
+        self.st["nav_history"].append({"time": datetime.now(timezone.utc).isoformat(),
+                                       "nav": round(self.nav(), 2)})
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text(json.dumps(self.st, indent=1))
+
+
 def usd_per_unit(pair: str, price: float) -> float:
     """USD value of one unit of the pair's base currency."""
     base, quote = pair.split("_")
@@ -221,7 +301,7 @@ def fx_run_once(cfg: dict, broker=None) -> dict:
     pairs = fx.get("pairs", PAIRS)
     strat = fx.get("strategy", "fx_trend_daily")
     risk = FxRisk(**fx.get("risk", {}))
-    br = broker or OandaPractice()
+    br = broker or SimFxBroker()
     closes = br.daily_closes(pairs)
     rets = closes.pct_change().fillna(0.0)
     sig = fx_signal(strat, closes).iloc[-1]
@@ -240,8 +320,10 @@ def fx_run_once(cfg: dict, broker=None) -> dict:
             fill = res.get("orderFillTransaction", {})
             orders.append({"pair": p, "units": delta, "price": fill.get("price"),
                            "status": "filled" if fill else res.get("orderCancelTransaction", {}).get("reason", "unknown")})
+    if hasattr(br, "save"):
+        br.save()
     rec = {"time": datetime.now(timezone.utc).isoformat(), "sleeve": "fx", "strategy": strat,
-           "nav": nav, "signals": sig.round(3).to_dict(), "target_weights": tgt.round(3).to_dict(),
+           "nav": round(br.nav(), 2), "positions": br.positions(), "signals": sig.round(3).to_dict(), "target_weights": tgt.round(3).to_dict(),
            "orders": orders}
     log = Path("data/fx_log.jsonl"); log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("a") as fh:

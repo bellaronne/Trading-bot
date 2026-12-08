@@ -134,3 +134,18 @@ def test_fx_cycle_with_fake_broker(tmp_path, monkeypatch):
     n = len(br.orders)
     fx.fx_run_once(cfg, br)  # same data again: inside the band, no new orders
     assert len(br.orders) == n
+
+
+def test_sim_fx_broker_accounting(tmp_path):
+    from tradingbot.fx import SimFxBroker
+    b = SimFxBroker(str(tmp_path / "fx.json"), spread_bps=0)
+    b._px = {"EUR_USD": 1.10, "USD_JPY": 150.0}
+    b.market_order("EUR_USD", 10_000)       # long 10k EUR at 1.10
+    b.market_order("USD_JPY", -10_000)      # short 10k USD at 150
+    b._px = {"EUR_USD": 1.12, "USD_JPY": 147.0}
+    assert abs(b.nav() - (100_000 + 200 + 10_000 * 3 / 147)) < 1e-6
+    b.market_order("EUR_USD", -15_000)      # close long (+200 realised) and flip short 5k at 1.12
+    assert abs(b.st["cash"] - 100_200) < 1e-6
+    assert b.positions()["EUR_USD"] == -5_000 and b.st["positions"]["EUR_USD"]["avg"] == 1.12
+    b.save()
+    assert SimFxBroker(str(tmp_path / "fx.json")).positions() == b.positions()

@@ -54,8 +54,10 @@ def main(argv=None):
 
     fb = sub.add_parser("fx-backtest", help="backtest every forex strategy (daily, long/short)")
     fb.add_argument("--range", default="20y")
-    sub.add_parser("fx-paper", help="run one daily forex cycle on the OANDA practice account")
-    sub.add_parser("fx-report", help="show the OANDA practice account")
+    fp = sub.add_parser("fx-paper", help="run one daily forex cycle")
+    fp.add_argument("--broker", choices=["sim", "oanda"], default="sim",
+                    help="sim = self-hosted paper account in state/ (default); oanda = OANDA practice")
+    sub.add_parser("fx-report", help="show the forex paper account")
 
     sub.add_parser("status", help="show local paper account")
     sub.add_parser("report", help="show Alpaca paper account: equity, drawdown, positions, recent orders")
@@ -141,15 +143,19 @@ def main(argv=None):
             print(f"{name + live:24s} cagr {st['cagr']:7.2%}  sharpe {st['sharpe']:5.2f}  max_dd {st['max_drawdown']:7.2%}  "
                   f"trades/yr {trades / (len(eq) / 252):5.0f} | recent cagr {oos['cagr']:7.2%} sharpe {oos['sharpe']:5.2f}")
     elif a.cmd == "fx-paper":
-        from .fx import fx_run_once
-        print(json.dumps(fx_run_once(cfg), indent=2))
+        from .fx import OandaPractice, SimFxBroker, fx_run_once
+        print(json.dumps(fx_run_once(cfg, OandaPractice() if a.broker == "oanda" else SimFxBroker()), indent=2))
     elif a.cmd == "fx-report":
-        from .fx import OandaPractice
-        br = OandaPractice()
-        sm = br.summary()
-        print(json.dumps({"account": br.account, "nav": float(sm["NAV"]), "balance": float(sm["balance"]),
-                          "unrealized_pl": float(sm["unrealizedPL"]), "margin_used": float(sm["marginUsed"]),
-                          "positions": br.positions()}, indent=2))
+        from .fx import SimFxBroker, usd_per_unit
+        br = SimFxBroker()
+        nav = br.nav()
+        print(json.dumps({"nav": round(nav, 2), "start": br.st["start"], "pnl": round(nav - br.st["start"], 2),
+                          "realised_cash": round(br.st["cash"], 2),
+                          "positions": {p: {"units": u, "avg": br.st["positions"][p]["avg"], "price": br.price(p),
+                                            "notional_usd": round(abs(u) * usd_per_unit(p, br.price(p)), 2),
+                                            "unrealised_usd": round(br._unreal_usd(p, br.st["positions"][p]), 2)}
+                                        for p, u in br.positions().items()},
+                          "fills": len(br.st["fills"]), "recent_fills": br.st["fills"][-7:]}, indent=2))
     elif a.cmd == "reset":
         Path(STATE).unlink(missing_ok=True)
         print("paper account reset")
