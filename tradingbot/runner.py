@@ -21,6 +21,13 @@ def make_broker(kind: str, **kw):
 
 def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | None = None) -> dict:
     risk = risk or RiskConfig()
+    if hasattr(broker, "market_open"):
+        if not broker.market_open():
+            rec = {"time": datetime.now(timezone.utc).isoformat(), "skipped": "market closed",
+                   "equity": round(broker.equity(), 2), "positions": broker.positions()}
+            _log(rec)
+            return rec
+        broker.cancel_open_orders()  # never stack orders across cycles
     exposures, vols, prices = {}, {}, {}
     for s in symbols:
         df = fetch_bars(s, range_="2y", interval="1d")
@@ -43,17 +50,21 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
               "signals": exposures, "targets": {k: round(v, 4) for k, v in targets.items()},
               "prices": prices, "fills": [f.__dict__ for f in fills],
               "positions": broker.positions()}
+    _log(record)
+    return record
+
+
+def _log(record: dict):
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open("a") as fh:
         fh.write(json.dumps(record) + "\n")
-    return record
 
 
 def run_loop(symbols, strategy, broker, risk=None, interval_s: int = 3600, iterations: int = 0):
     n = 0
     while True:
         rec = run_once(symbols, strategy, broker, risk)
-        print(json.dumps({k: rec[k] for k in ("time", "equity", "targets", "fills")}))
+        print(json.dumps({k: rec[k] for k in ("time", "equity", "targets", "fills", "skipped") if k in rec}))
         n += 1
         if iterations and n >= iterations:
             return

@@ -63,3 +63,17 @@ def test_backtest_runs():
         res = run_backtest(data, strat)
         assert len(res.equity) == 600
         assert res.stats["max_drawdown"] <= 0
+
+
+def test_runner_skips_when_market_closed(tmp_path, monkeypatch):
+    from tradingbot import runner
+    from tradingbot.strategies import SmaCross
+
+    class Closed:
+        def market_open(self): return False
+        def equity(self, prices=None): return 1000.0
+        def positions(self): return {}
+
+    monkeypatch.setattr(runner, "LOG", tmp_path / "log.jsonl")
+    rec = runner.run_once(["SPY"], SmaCross(), Closed())
+    assert rec["skipped"] == "market closed"

@@ -135,6 +135,12 @@ class AlpacaPaperBroker:
     def positions(self):
         return {p["symbol"]: float(p["qty"]) for p in self._get("/v2/positions")}
 
+    def market_open(self) -> bool:
+        return bool(self._get("/v2/clock")["is_open"])
+
+    def cancel_open_orders(self):
+        self.s.delete(self.BASE + "/v2/orders", timeout=20).raise_for_status()
+
     def equity(self, prices=None):
         return float(self._get("/v2/account")["equity"])
 
