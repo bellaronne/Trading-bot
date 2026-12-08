@@ -257,3 +257,15 @@ def test_live_signals_skip_the_forming_daily_bar():
     assert list(completed_bars(df, now)["close"]) == [1.0, 2.0]
     after = pd.Timestamp("2026-12-09 09:35", tz="America/New_York")
     assert list(completed_bars(df, after)["close"]) == [1.0, 2.0, 3.0]
+
+
+def test_cot_crowding_maps_currencies_to_pair_direction():
+    from tradingbot.fx_cot import crowded
+    wk = pd.date_range("2020-01-04", periods=120, freq="7D", tz="UTC")
+    rng = np.random.default_rng(0)
+    cot = pd.DataFrame({"EUR": rng.normal(0, 0.1, 120), "JPY": rng.normal(0, 0.1, 120)}, index=wk)
+    cot.iloc[-1] = [0.9, 0.9]                  # record speculative longs in EUR and JPY
+    idx = pd.date_range(wk[-1], periods=3, freq="D", tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["EUR_USD", "USD_JPY"])
+    c = crowded(closes, cot).iloc[-1]
+    assert c["EUR_USD"] == 1.0 and c["USD_JPY"] == -1.0   # long JPY = short USD_JPY

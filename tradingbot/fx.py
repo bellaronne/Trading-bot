@@ -83,12 +83,15 @@ def fx_signal(name: str, closes: pd.DataFrame, ohlc: dict | None = None) -> pd.D
     """Exposures for a strategy name; "a+b" blends equally. OHLC strategies
     (fx_patterns) need the ohlc panel."""
     from .fx_carry import CARRY_STRATEGIES, rate_diff
+    from .fx_cot import COT_STRATEGIES
     from .fx_patterns import PATTERN_STRATEGIES
     parts = name.split("+")
     sigs = []
     for p in parts:
         if p in CARRY_STRATEGIES:
             sigs.append(CARRY_STRATEGIES[p](closes, rate_diff(list(closes.columns), closes.index)))
+        elif p in COT_STRATEGIES:
+            sigs.append(COT_STRATEGIES[p](closes, rate_diff(list(closes.columns), closes.index)))
         elif p in PATTERN_STRATEGIES:
             if ohlc is None:
                 raise ValueError(f"{p} needs OHLC candles")

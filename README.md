@@ -49,6 +49,16 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.13.** CFTC COT positioning research (`fx_cot.py`, free CFTC data since 2000). Speculators' net position as a share of open interest, treated as known 4 days after the Tuesday report date. With financing and 1.5 bp costs:
+
+  | Candidate | 20y full Sharpe | 20y full DD | 20y recent Sharpe | Clean full Sharpe | Clean recent Sharpe |
+  |---|---|---|---|---|---|
+  | `fx_carry_vix_uncrowded` (skip carry when specs are crowded on that side) | +0.02 | −51% | 0.56 | 0.66 | 1.96 (DD −13%) |
+  | incumbent `fx_carry_vix` | −0.07 | −55% | 0.59 | 0.53 | 1.88 (DD −12%) |
+  | `fx_cot_contrarian` | −0.03 | | 0.23 | | −0.56 |
+  | `fx_cot_follow` | | | −0.73 | | −0.76 |
+
+  DSR full / recent: 0.32 / 0.43 for `fx_carry_vix_uncrowded` vs 0.20 / 0.45 for the incumbent. **Not adopted:** the 20y recent Sharpe is slightly lower and the clean drawdown slightly deeper, so it fails the rule. It is the leading candidate to revisit once more live data exists. The contrarian and follow strategies are rejected.
 - **2026-12-08 · v0.12.** Fixes from a `quant-review` of the live code against the backtest:
   - **(1) The live ETF drawdown breaker never re-armed.** The backtest resets the peak after a trip and resumes trading. Live measured drawdown against the 1-year Alpaca peak, so after a −30% trip the bot would have stayed in cash for up to a year. Live now re-arms the same way (`rearmed_peak`).
   - **(2) Live ETF signals used today's still-forming daily bar.** Hourly runs could flip a signal intraday. The backtest signals on completed closes and trades the next day. Live now drops the forming bar (`completed_bars`), so live and backtest make the same decision.
