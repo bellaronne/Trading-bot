@@ -96,6 +96,19 @@ class PaperBroker:
             self.path.write_text(json.dumps(asdict(self.acct), indent=2))
 
 
+def rearmed_peak(equity: list[float], max_drawdown: float | None = None) -> float:
+    """Running peak of an equity series. When the drawdown from the peak reaches
+    max_drawdown (the breaker trips and the book goes flat), the peak resets to
+    that day's equity, so trading resumes instead of staying flat until the old
+    peak ages out of the window."""
+    peak = 0.0
+    for e in equity:
+        peak = max(peak, e)
+        if max_drawdown and peak > 0 and 1 - e / peak >= max_drawdown:
+            peak = e
+    return peak
+
+
 def rebalance(broker, targets: dict[str, float], prices: dict[str, float],
               min_trade_value: float = 50.0, when: str | None = None,
               band: float = 0.0) -> list:
@@ -154,15 +167,15 @@ class AlpacaPaperBroker:
     def equity(self, prices=None):
         return float(self._get("/v2/account")["equity"])
 
-    def peak_equity(self) -> float:
-        """Highest daily equity over the past year, from Alpaca's portfolio history."""
+    def peak_equity(self, max_drawdown: float | None = None) -> float:
+        """Peak daily equity over the past year (Alpaca portfolio history), re-armed
+        after each breaker trip exactly as the backtest does."""
         h = self._get("/v2/account/portfolio/history?period=1A&timeframe=1D")
-        vals = [v for v in (h.get("equity") or []) if v]
-        return max(vals) if vals else 0.0
+        return rearmed_peak([v for v in (h.get("equity") or []) if v], max_drawdown)
 
-    def drawdown(self, prices=None):
+    def drawdown(self, prices=None, max_drawdown: float | None = None):
         eq = self.equity()
-        peak = max(self.peak_equity(), eq)
+        peak = max(self.peak_equity(max_drawdown), eq)
         return max(0.0, 1 - eq / peak) if peak else 0.0
 
     def recent_orders(self, n: int = 20):

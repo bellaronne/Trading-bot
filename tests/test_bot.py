@@ -239,3 +239,21 @@ def test_carry_vix_steps_aside_in_panics_using_prior_day():
     got = carry_vix(closes, diff, vix=vix)["USD_JPY"].tolist()
     assert got == [1.0, 1.0, 1.0, 0.0, 1.0, 1.0]      # VIX spike on day 3 acts on day 4
     assert carry_vix(closes, diff, vix=pd.Series(dtype=float)).equals(carry_sign(closes, diff))
+
+
+def test_breaker_rearms_like_backtest():
+    from tradingbot.broker import rearmed_peak
+    eq = [100, 120, 80, 80, 81, 82]          # -33% from 120: breaker trips at 80
+    assert rearmed_peak(eq) == 120            # without re-arm: stuck vs 120 for a year
+    assert rearmed_peak(eq, 0.30) == 82       # re-armed at 80, new peak 82
+    assert rearmed_peak([100, 110, 95], 0.30) == 110
+
+
+def test_live_signals_skip_the_forming_daily_bar():
+    from tradingbot.runner import completed_bars
+    idx = pd.to_datetime(["2026-12-04 14:30", "2026-12-07 14:30", "2026-12-08 14:30"]).tz_localize("UTC")
+    df = pd.DataFrame({"close": [1.0, 2.0, 3.0]}, index=idx)
+    now = pd.Timestamp("2026-12-08 11:00", tz="America/New_York")
+    assert list(completed_bars(df, now)["close"]) == [1.0, 2.0]
+    after = pd.Timestamp("2026-12-09 09:35", tz="America/New_York")
+    assert list(completed_bars(df, after)["close"]) == [1.0, 2.0, 3.0]

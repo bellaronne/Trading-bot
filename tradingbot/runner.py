@@ -15,6 +15,16 @@ from .strategies import Strategy, exposures_panel
 LOG = Path("data/paper_log.jsonl")
 
 
+def completed_bars(df, now=None):
+    """Drop today's still-forming daily bar, so live signals use completed
+    closes only, as in the backtest (signal on close t, trade on day t+1)."""
+    import pandas as pd
+    now = now or pd.Timestamp.now(tz="America/New_York")
+    if len(df) and df.index[-1].tz_convert("America/New_York").date() >= now.date():
+        return df.iloc[:-1]
+    return df
+
+
 def make_broker(kind: str, **kw):
     return AlpacaPaperBroker() if kind == "alpaca" else PaperBroker(**kw)
 
@@ -31,7 +41,7 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
     import pandas as pd
     vols, prices, closes, bars = {}, {}, {}, {}
     for s in symbols:
-        df = fetch_bars(s, range_="2y", interval="1d")
+        df = completed_bars(fetch_bars(s, range_="2y", interval="1d"))
         bars[s] = df
         vols[s] = float(realized_vol(df["close"]).iloc[-1])
         prices[s] = latest_price(s)
@@ -43,7 +53,8 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
     for s in broker.positions():  # price anything still held but no longer traded
         prices.setdefault(s, latest_price(s))
 
-    dd = broker.drawdown(prices)
+    dd = (broker.drawdown(prices, risk.max_drawdown) if isinstance(broker, AlpacaPaperBroker)
+          else broker.drawdown(prices))
     targets = target_weights(exposures, vols, risk, dd, cov)
     fills = rebalance(broker, targets, prices, risk.min_trade_value, band=risk.rebalance_band)
     eq = broker.mark(prices)
