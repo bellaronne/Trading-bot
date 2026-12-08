@@ -52,6 +52,11 @@ def main(argv=None):
     p.add_argument("--interval", type=int, default=3600)
     p.add_argument("--iterations", type=int, default=0)
 
+    fb = sub.add_parser("fx-backtest", help="backtest every forex strategy (daily, long/short)")
+    fb.add_argument("--range", default="20y")
+    sub.add_parser("fx-paper", help="run one daily forex cycle on the OANDA practice account")
+    sub.add_parser("fx-report", help="show the OANDA practice account")
+
     sub.add_parser("status", help="show local paper account")
     sub.add_parser("report", help="show Alpaca paper account: equity, drawdown, positions, recent orders")
     sub.add_parser("reset", help="delete local paper account state")
@@ -121,6 +126,30 @@ def main(argv=None):
             "recent_orders": [{k: o.get(k) for k in ("submitted_at", "symbol", "side", "qty",
                                                      "filled_avg_price", "status")}
                               for o in br.recent_orders(10)]}, indent=2))
+    elif a.cmd == "fx-backtest":
+        from .fx import FX_STRATEGIES, FxRisk, fx_backtest, load_closes
+        from .backtest import compute_stats
+        fxc = cfg.get("fx", {})
+        from .fx import PAIRS
+        closes = load_closes(fxc.get("pairs", PAIRS), a.range)
+        risk_fx = FxRisk(**fxc.get("risk", {}))
+        print(f"{list(closes.columns)} {a.range}, out-of-sample = last 30%, cost 1.5 bps per trade")
+        for name in FX_STRATEGIES:
+            eq, _, trades = fx_backtest(closes, name, risk_fx)
+            st, oos = compute_stats(eq), compute_stats(eq.iloc[int(len(eq) * 0.7):])
+            live = " (live)" if name == fxc.get("strategy") else ""
+            print(f"{name + live:24s} cagr {st['cagr']:7.2%}  sharpe {st['sharpe']:5.2f}  max_dd {st['max_drawdown']:7.2%}  "
+                  f"trades/yr {trades / (len(eq) / 252):5.0f} | recent cagr {oos['cagr']:7.2%} sharpe {oos['sharpe']:5.2f}")
+    elif a.cmd == "fx-paper":
+        from .fx import fx_run_once
+        print(json.dumps(fx_run_once(cfg), indent=2))
+    elif a.cmd == "fx-report":
+        from .fx import OandaPractice
+        br = OandaPractice()
+        sm = br.summary()
+        print(json.dumps({"account": br.account, "nav": float(sm["NAV"]), "balance": float(sm["balance"]),
+                          "unrealized_pl": float(sm["unrealizedPL"]), "margin_used": float(sm["marginUsed"]),
+                          "positions": br.positions()}, indent=2))
     elif a.cmd == "reset":
         Path(STATE).unlink(missing_ok=True)
         print("paper account reset")

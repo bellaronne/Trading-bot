@@ -14,5 +14,23 @@
     "max_drawdown": 0.3,
     "min_trade_value": 50.0,
     "rebalance_band": 0.03
+  },
+  "fx": {
+    "strategy": "fx_trend_daily",
+    "pairs": [
+      "EUR_USD",
+      "GBP_USD",
+      "USD_JPY",
+      "AUD_USD",
+      "USD_CAD",
+      "USD_CHF",
+      "NZD_USD"
+    ],
+    "risk": {
+      "vol_target": 0.1,
+      "max_gross": 3.0,
+      "max_pair": 1.0,
+      "band": 0.25
+    }
   }
 }

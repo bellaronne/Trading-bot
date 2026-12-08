@@ -105,3 +105,32 @@ def test_all_strategies_backtest_without_lookahead():
         part = exposures_panel(strat, cut)
         assert (full.iloc[:500].round(9) == part.round(9)).all().all(), name
         assert run_backtest(data, strat).equity.notna().all()
+
+
+def test_fx_cycle_with_fake_broker(tmp_path, monkeypatch):
+    from tradingbot import fx
+    rng = np.random.default_rng(3)
+    idx = pd.date_range("2024-01-01", periods=200, freq="B", tz="UTC")
+    closes = pd.DataFrame({"EUR_USD": 1.1 * np.exp(np.cumsum(rng.normal(0.001, 0.005, 200))),
+                           "USD_JPY": 150 * np.exp(np.cumsum(rng.normal(-0.001, 0.005, 200)))}, index=idx)
+
+    class Fake:
+        def __init__(self): self.pos, self.orders = {}, []
+        def daily_closes(self, pairs, count=300): return closes[pairs]
+        def nav(self): return 100_000.0
+        def positions(self): return dict(self.pos)
+        def market_order(self, pair, units):
+            self.pos[pair] = self.pos.get(pair, 0) + units; self.orders.append((pair, units))
+            return {"orderFillTransaction": {"price": "1"}}
+
+    monkeypatch.chdir(tmp_path)
+    br = Fake()
+    cfg = {"fx": {"strategy": "fx_trend_daily", "pairs": ["EUR_USD", "USD_JPY"],
+                  "risk": {"vol_target": 0.15, "max_gross": 3.0, "max_pair": 1.0, "band": 0.25}}}
+    rec = fx.fx_run_once(cfg, br)
+    assert br.pos["EUR_USD"] > 0 and br.pos["USD_JPY"] < 0  # trend up -> long, trend down -> short
+    notional = br.pos["EUR_USD"] * closes["EUR_USD"].iloc[-1] + abs(br.pos["USD_JPY"])
+    assert notional <= 3.0 * 100_000 + 1
+    n = len(br.orders)
+    fx.fx_run_once(cfg, br)  # same data again: inside the band, no new orders
+    assert len(br.orders) == n
