@@ -44,6 +44,7 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.4.** Added SMH (semiconductors) to the universe for a riskier style. 20y sma_cross: CAGR 10.1% → 11.9%, Sharpe 0.90 → 0.97, max drawdown −25% → −27%, trades/yr 67 → 92; last 30% out of sample: CAGR 11.3% → 15.0%, Sharpe 0.96 → 1.11. Caveat: semiconductors had an exceptional last decade, so part of this is hindsight. Tested and not adopted: IWM (small caps), EEM (emerging markets), XLK, a QQQ/SMH/IWM-only set — all weaker. Single stocks deliberately not tested (picking today's winners biases a 20y backtest).
 - **2026-12-08 · v0.3.** Owner asked for a slightly riskier paper style. Raised the volatility target 10% → 20%, max per position 40% → 70%, drawdown breaker 20% → 30%; still no leverage. 20y sma_cross on SPY/QQQ/TLT/GLD: CAGR 8.3% → 10.1%, max drawdown −16% → −25%, Sharpe 0.97 → 0.90; last 30% out of sample: CAGR 9.3% → 11.3%, Sharpe 1.05 → 0.96. Tested higher (vol 25%, 100% per position): +0.5% CAGR for −28% drawdown, not adopted.
 - **2026-12-08 · v0.2.** Portfolio-level vol targeting (covariance-based, 10%); 3% rebalance band (sma_cross: ~435 → ~64 trades/yr); 20-year backtests that include 2008; `compare` with out-of-sample stats; `trend_ensemble` strategy (tested, not adopted: weaker out of sample); Alpaca drawdown now measured from the 1-year equity peak; `report` command; settings moved to `tradingbot.json`; CI runs the tests.
 
