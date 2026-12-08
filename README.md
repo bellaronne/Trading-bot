@@ -49,6 +49,18 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.14.** **ETF sleeve: added UUP (US dollar index ETF), adopted.** Trend-following works better with more uncorrelated markets, and the dollar trends up when stocks and bonds fall together, as in 2022.
+  - **Before → after:**
+    - Recent 30%: Sharpe 1.11 → 1.29, max drawdown −20% → −12%, Calmar 0.75 → 1.18, return per year 15.0% → 14.2%.
+    - Full 20 years: CAGR 11.9% → 10.7%, Sharpe 0.97 → 1.01, max drawdown −27% → −26%, trades per year 92 → 100.
+    - 2022: −17% → −7%.
+  - **Checks:** passes the ETF rule on Calmar. Shift test (+1/+2 bars) is clean: Sharpe 1.01 → 0.98 → 0.92.
+  - **Tested, not adopted:**
+    - +DBC (commodities): worse on every measure.
+    - +DBC+UUP: weaker than UUP alone.
+  - **Robustness check of `sma_cross`:**
+    - **Plateau:** across fast 10–40 and slow 50–200, Sharpe is 0.73–0.97. Every setting next to 20/100 scores 0.86–0.94, so the live setting is not a lucky spike.
+    - **By year:** 16 of the last 20 years were positive.
 - **2026-12-08 · v0.13.** CFTC COT positioning research (`fx_cot.py`, free CFTC data since 2000). Speculators' net position as a share of open interest, treated as known 4 days after the Tuesday report date. With financing and 1.5 bp costs:
 
   | Candidate | 20y full Sharpe | 20y full DD | 20y recent Sharpe | Clean full Sharpe | Clean recent Sharpe |
