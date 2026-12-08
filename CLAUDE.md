@@ -1,5 +1,7 @@
 # Ruflo — Claude Code Configuration
 
+> Trading bot operations (scheduled jobs, weekly review, safety rules): start at `ops/AGENTS.md`.
+
 ## Rules
 
 - Do what has been asked; nothing more, nothing less
