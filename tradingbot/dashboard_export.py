@@ -100,11 +100,37 @@ def export_changelog():
     _write("changelog", rows, "Changelog section of README.md.")
 
 
+def export_fx():
+    from .fx import SimFxBroker, usd_per_unit
+    br = SimFxBroker()
+    nav = br.nav()
+    peak = max([h["nav"] for h in br.st["nav_history"]] + [nav, br.st["start"]])
+    gross = sum(abs(u) * usd_per_unit(p, br.price(p)) for p, u in br.positions().items())
+    _write("fx_account", [{"nav": nav, "start": br.st["start"], "pnl": nav - br.st["start"],
+                           "return": nav / br.st["start"] - 1, "drawdown": 1 - nav / peak,
+                           "gross_leverage": gross / nav if nav else 0.0,
+                           "fills": len(br.st["fills"]), "as_of": NOW}],
+           "Self-hosted forex paper account, state/fx_paper_account.json, marked at live Yahoo quotes.")
+    _write("fx_positions", [{"pair": p, "side": "long" if u > 0 else "short", "units": u,
+                             "notional_usd": abs(u) * usd_per_unit(p, br.price(p)),
+                             "weight": u * usd_per_unit(p, br.price(p)) / nav,
+                             "unrealised_usd": br._unreal_usd(p, br.st["positions"][p])}
+                            for p, u in br.positions().items()],
+           "Open forex positions in the self-hosted paper account; weight = signed notional / NAV.")
+    by_day = {}
+    for h in br.st["nav_history"]:
+        by_day[h["time"][:10]] = h["nav"]
+    by_day[NOW[:10]] = round(nav, 2)
+    _write("fx_nav", [{"date": d, "nav": v} for d, v in sorted(by_day.items())],
+           "Forex paper account NAV after each daily cycle (last value per day), plus now.")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     export_changelog()
     export_backtests()
     export_alpaca()
+    export_fx()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 
