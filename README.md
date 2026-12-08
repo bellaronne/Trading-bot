@@ -32,7 +32,7 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 | Module | Role |
 |---|---|
 | `tradingbot/data.py` | Daily and 1-minute bars from Yahoo Finance, split/dividend-adjusted, cached in `data/cache/` |
-| `tradingbot/strategies.py` | `sma_cross` (20/100 trend), `rsi_mr` (RSI(2) dip-buying inside a 200-day uptrend), `combo` (50/50), `trend_ensemble` (8 trend/momentum votes) |
+| `tradingbot/strategies.py` | `sma_cross` (20/100 trend, live), `rsi_mr` (Connors RSI(2)), `combo`, `trend_ensemble`, `turtle`, `faber`, `minervini`, `dual_momentum`, `clenow`, and `Blend` of any of them |
 | `tradingbot/risk.py` | Inverse-vol weights scaled to a portfolio-volatility target using the 60-day covariance, per-position and gross caps, rebalance band, drawdown circuit breaker |
 | `tradingbot/broker.py` | `PaperBroker` (JSON state in `data/paper_account.json`, slippage, whole shares, long-only) and `AlpacaPaperBroker` |
 | `tradingbot/backtest.py` | Signal on bar *t*'s close, fill at bar *t+1*'s open (no look-ahead) |
@@ -44,6 +44,7 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.5.** Researched and implemented well-known traders' systems: Turtle (Dennis/Eckhardt 55/20 breakout), Faber 10-month timing, Minervini trend template, Antonacci dual momentum (top 2, 12-month), Clenow momentum ranking (90-day regression slope × R², top 2), plus a `Blend` of strategies. Cross-sectional strategies are now supported. 20y on SPY/QQQ/SMH/TLT/GLD, last 30% out of sample: sma_cross 15.0% CAGR / Sharpe 1.11 stays best; dual momentum 15.0% / 0.84 (−29% drawdown); Faber 11.5% / 0.89; Turtle 9.3% / 0.78 with the smallest drawdown (−17%); Clenow 10.5% / 0.69; Minervini 9.7% / 0.81. Best blend (sma_cross + Turtle): 13.9% / 1.04. All tested, not adopted; sma_cross remains live.
 - **2026-12-08 · v0.4.** Added SMH (semiconductors) to the universe for a riskier style. 20y sma_cross: CAGR 10.1% → 11.9%, Sharpe 0.90 → 0.97, max drawdown −25% → −27%, trades/yr 67 → 92; last 30% out of sample: CAGR 11.3% → 15.0%, Sharpe 0.96 → 1.11. Caveat: semiconductors had an exceptional last decade, so part of this is hindsight. Tested and not adopted: IWM (small caps), EEM (emerging markets), XLK, a QQQ/SMH/IWM-only set — all weaker. Single stocks deliberately not tested (picking today's winners biases a 20y backtest).
 - **2026-12-08 · v0.3.** Owner asked for a slightly riskier paper style. Raised the volatility target 10% → 20%, max per position 40% → 70%, drawdown breaker 20% → 30%; still no leverage. 20y sma_cross on SPY/QQQ/TLT/GLD: CAGR 8.3% → 10.1%, max drawdown −16% → −25%, Sharpe 0.97 → 0.90; last 30% out of sample: CAGR 9.3% → 11.3%, Sharpe 1.05 → 0.96. Tested higher (vol 25%, 100% per position): +0.5% CAGR for −28% drawdown, not adopted.
 - **2026-12-08 · v0.2.** Portfolio-level vol targeting (covariance-based, 10%); 3% rebalance band (sma_cross: ~435 → ~64 trades/yr); 20-year backtests that include 2008; `compare` with out-of-sample stats; `trend_ensemble` strategy (tested, not adopted: weaker out of sample); Alpaca drawdown now measured from the 1-year equity peak; `report` command; settings moved to `tradingbot.json`; CI runs the tests.

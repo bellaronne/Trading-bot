@@ -10,7 +10,7 @@ from .broker import AlpacaPaperBroker, PaperBroker, rebalance
 from .data import fetch_bars, latest_price
 from .indicators import realized_vol
 from .risk import RiskConfig, annualised_cov, target_weights
-from .strategies import Strategy
+from .strategies import Strategy, exposures_panel
 
 LOG = Path("data/paper_log.jsonl")
 
@@ -29,13 +29,16 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
             return rec
         broker.cancel_open_orders()  # never stack orders across cycles
     import pandas as pd
-    exposures, vols, prices, closes = {}, {}, {}, {}
+    vols, prices, closes, bars = {}, {}, {}, {}
     for s in symbols:
         df = fetch_bars(s, range_="2y", interval="1d")
-        exposures[s] = float(strategy.signal(df).iloc[-1])
+        bars[s] = df
         vols[s] = float(realized_vol(df["close"]).iloc[-1])
         prices[s] = latest_price(s)
         closes[s] = df["close"]
+    idx = sorted(set.intersection(*(set(df.index) for df in bars.values())))
+    panel = exposures_panel(strategy, {s: df.loc[idx] for s, df in bars.items()})
+    exposures = {s: float(panel[s].iloc[-1]) for s in symbols}
     cov = annualised_cov(pd.DataFrame(closes).dropna())
     for s in broker.positions():  # price anything still held but no longer traded
         prices.setdefault(s, latest_price(s))

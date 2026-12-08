@@ -92,3 +92,16 @@ def test_runner_skips_when_market_closed(tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "LOG", tmp_path / "log.jsonl")
     rec = runner.run_once(["SPY"], SmaCross(), Closed())
     assert rec["skipped"] == "market closed"
+
+
+def test_all_strategies_backtest_without_lookahead():
+    from tradingbot.strategies import STRATEGIES, exposures_panel, get_strategy
+    rng = np.random.default_rng(2)
+    data = {s: bars(100 * np.exp(np.cumsum(rng.normal(0.0005, 0.012, 700)))) for s in "ABC"}
+    for name in STRATEGIES:
+        strat = get_strategy(name)
+        full = exposures_panel(strat, data)
+        cut = {s: df.iloc[:500] for s, df in data.items()}
+        part = exposures_panel(strat, cut)
+        assert (full.iloc[:500].round(9) == part.round(9)).all().all(), name
+        assert run_backtest(data, strat).equity.notna().all()

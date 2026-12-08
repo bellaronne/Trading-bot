@@ -9,7 +9,7 @@ import pandas as pd
 from .broker import PaperBroker, rebalance
 from .indicators import realized_vol
 from .risk import RiskConfig, target_weights
-from .strategies import Strategy
+from .strategies import Strategy, exposures_panel
 
 
 @dataclass
@@ -43,7 +43,7 @@ def run_backtest(data: dict[str, pd.DataFrame], strategy: Strategy,
     syms = list(data)
     closes = pd.DataFrame({s: df["close"] for s, df in data.items()})
     rets = closes.pct_change()
-    sig = pd.DataFrame({s: strategy.signal(df) for s, df in data.items()})
+    sig = exposures_panel(strategy, data)
     vol = pd.DataFrame({s: realized_vol(df["close"]) for s, df in data.items()})
     opens = pd.DataFrame({s: df["open"] for s, df in data.items()})
     broker = PaperBroker(persist=False, starting_cash=cash, slippage_bps=slippage_bps)
