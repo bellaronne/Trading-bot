@@ -217,3 +217,14 @@ def test_sim_fx_broker_accrues_financing(tmp_path, monkeypatch):
     got = b.accrue_financing(t0 + pd.Timedelta(days=365))
     assert abs(got - 100_000 * (0.049 - fx_carry.SWAP_MARKUP)) < 1e-6
     assert abs(b.st["cash"] - 100_000 - got) < 1e-6
+
+
+def test_deflated_sharpe_penalises_many_trials():
+    from tradingbot.validation import deflated_sharpe, psr
+    rng = np.random.default_rng(1)
+    good = pd.Series(rng.normal(0.001, 0.01, 2000))          # true Sharpe ~1.6/yr
+    noise = {f"n{i}": pd.Series(rng.normal(0, 0.01, 2000)) for i in range(50)}
+    assert psr(good) > 0.95
+    few = deflated_sharpe(good, {"good": good, **dict(list(noise.items())[:2])})
+    many = deflated_sharpe(good, {"good": good, **noise})
+    assert many["dsr"] < few["dsr"] and many["n_trials"] == 51
