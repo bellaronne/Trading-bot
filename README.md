@@ -49,6 +49,7 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-08 · v0.15.1.** **Ops fix:** the 16:50 forex job ran in a fresh session that can read the repo but not push it, so its state commit was lost. Today's cycle was re-run in the main session (same 3 orders, about 20 minutes later). The forex job now fires into the main session, like the health check and weekly review (`ops/_shared/jobs.md`, Forex cycle, step by step), and refuses to run twice in one day.
 - **2026-12-08 · v0.15.** **Overnight sleeve, owner request: at least 2 trades a day.** 15% of equity buys QQQ and SMH (half each) at the 15:35 ET hourly run and sells at the 09:35 run, capturing the close-to-open drift of US equity ETFs. That is 4 trades a day. The core trend book is scaled to 85%, and the account is never levered. If the drawdown breaker trips, everything goes flat, the sleeve included. Config is `"overnight"` in `tradingbot.json`.
   - **Last 2 years, real hourly timing (buy 15:30, sell next 09:30), at 2 bp per side:** QQQ Sharpe 0.73, SMH 1.43, about 56% of nights win.
   - **20-year daily proxy, 2 bp per side:** the edge is thin (SPY −0.15, QQQ 0.13, SMH 0.32 Sharpe) and dies at about 4 bp.

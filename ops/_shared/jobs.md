@@ -5,7 +5,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Job | When | Runs | Session |
 |---|---|---|---|
 | ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
-| Forex cycle | 16:50 | `python3 -m tradingbot fx-paper`, then `fx-report`; commits only `state/fx_paper_account.json` | fresh |
+| Forex cycle | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
 
@@ -26,6 +26,13 @@ Send one push notification only when something needs attention:
 - a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
+
+## Forex cycle, step by step
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
+2. If `git log -1 --format=%s -- state/fx_paper_account.json` already says `fx: daily cycle <today's New York date>`, stop: never run two cycles in one day.
+3. Run `python3 -m tradingbot fx-paper` exactly once, then `python3 -m tradingbot fx-report`.
+4. Commit only `state/fx_paper_account.json` as `fx: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Daily health check, step by step
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
