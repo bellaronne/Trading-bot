@@ -37,18 +37,22 @@ def export_alpaca():
     hist = br._get("/v2/account/portfolio/history?period=1A&timeframe=1D")
     eq_rows = [{"date": datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%d"), "equity": e}
                for t, e in zip(hist.get("timestamp") or [], hist.get("equity") or []) if e]
-    eq_rows = [r for r in eq_rows if r["date"] >= BOT_START]
-    equity = float(acct["equity"])
+    cap = config.load().get("capital") or {}
+    reserve = float(cap["reserve"]) if cap.get("reserve") is not None else 0.0
+    first = cap["since"][:10] if reserve and cap.get("since") else BOT_START
+    # with a pinned reserve, show only the budgeted book (account equity - reserve)
+    eq_rows = [{"date": r["date"], "equity": r["equity"] - reserve} for r in eq_rows if r["date"] >= first]
+    equity = float(acct["equity"]) - reserve
     if not eq_rows or eq_rows[-1]["date"] != NOW[:10]:
         eq_rows.append({"date": NOW[:10], "equity": equity})
     peak = max([r["equity"] for r in eq_rows] + [equity])
-    start = 100_000.0
+    start = float(cap["budget"]) if reserve else 100_000.0
     _write("live_equity", eq_rows, "Alpaca paper account daily equity, /v2/account/portfolio/history (1 year, daily) from the bot's first day, plus today's equity.")
-    _write("account", [{"equity": equity, "cash": float(acct["cash"]), "start_equity": start,
+    _write("account", [{"equity": equity, "cash": float(acct["cash"]) - reserve, "start_equity": start,
                         "pnl": equity - start, "return": equity / start - 1,
                         "peak_equity": peak, "drawdown": 1 - equity / peak if peak else 0.0,
-                        "positions_value": equity - float(acct["cash"]), "as_of": NOW}],
-           "Alpaca paper account, /v2/account; peak from portfolio history; start = $100,000 opening balance.")
+                        "positions_value": equity - (float(acct["cash"]) - reserve), "as_of": NOW}],
+           "Alpaca paper account, /v2/account, minus the untraded reserve once the budgeted book is pinned (capital in tradingbot.json); peak from portfolio history.")
     _write("positions", [{"symbol": p["symbol"], "qty": float(p["qty"]),
                           "market_value": float(p["market_value"]),
                           "weight": float(p["market_value"]) / equity if equity else 0.0,

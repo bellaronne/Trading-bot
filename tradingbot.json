@@ -13,7 +13,7 @@
     "max_position": 0.7,
     "vol_target": 0.2,
     "max_drawdown": 0.3,
-    "min_trade_value": 50.0,
+    "min_trade_value": 1.0,
     "rebalance_band": 0.03
   },
   "fx": {
@@ -32,7 +32,8 @@
       "max_gross": 3.0,
       "max_pair": 1.0,
       "band": 0.25
-    }
+    },
+    "start_cash": 100.0
   },
   "overnight": {
     "symbols": [
@@ -41,5 +42,11 @@
     ],
     "weight": 0.15,
     "buy_hour": 15
+  },
+  "capital": {
+    "budget": 100.0,
+    "reserve": null,
+    "since": null,
+    "note": "The bot trades only `budget` dollars of the Alpaca account; the reserve (account equity - budget, measured right after the large book was closed) is never traded."
   }
 }

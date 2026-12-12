@@ -311,3 +311,79 @@ def test_dollar_carry_vix_all_one_side():
     vix = pd.Series([20.0, 40.0, 20.0], index=idx - pd.Timedelta(days=1))
     w = dollar_carry_vix(closes, diff, vix=vix)
     assert list(w.iloc[0]) == [-1.0, 1.0] and list(w.iloc[1]) == [0.0, 0.0]
+
+
+class _FakeResp:
+    def __init__(self, data=None):
+        self.data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+class _FakeAlpaca:
+    """Stands in for requests.Session against Alpaca's paper API."""
+    def __init__(self, equity, positions):
+        self.equity, self.pos, self.orders, self.headers = equity, positions, [], {}
+
+    def get(self, url, timeout=None):
+        if url.endswith("/v2/account"):
+            return _FakeResp({"equity": str(self.equity), "cash": "0"})
+        if url.endswith("/v2/positions"):
+            return _FakeResp([{"symbol": s, "qty": str(q), "market_value": str(q * 100)} for s, q in self.pos.items()])
+        raise AssertionError(url)
+
+    def delete(self, url, timeout=None):
+        if "/v2/positions" in url:
+            self.pos = {}
+        return _FakeResp()
+
+    def post(self, url, timeout=None, json=None):
+        self.orders.append(json)
+        return _FakeResp({"submitted_at": "t", "side": json["side"]})
+
+
+def _budget_broker(monkeypatch, equity, positions, **kw):
+    from tradingbot.broker import AlpacaPaperBroker
+    monkeypatch.setenv("ALPACA_API_KEY", "x")
+    monkeypatch.setenv("ALPACA_SECRET_KEY", "y")
+    b = AlpacaPaperBroker(**kw)
+    b.s = _FakeAlpaca(equity, positions)
+    return b
+
+
+def test_budget_closes_large_book_then_trades_100(monkeypatch):
+    b = _budget_broker(monkeypatch, 101_000.0, {"TLT": 500.0}, budget=100.0)
+    info = b.ensure_budget(wait_s=0)
+    assert info == {"closed_large_book": True, "reserve": 100_900.0}
+    assert b.positions() == {} and b.equity() == 100.0
+
+
+def test_budget_keeps_small_book(monkeypatch):
+    b = _budget_broker(monkeypatch, 101_000.0, {"TLT": 0.5}, budget=100.0)
+    assert b.ensure_budget()["closed_large_book"] is False
+    assert b.positions() == {"TLT": 0.5}
+
+
+def test_pinned_reserve_and_fractional_orders(monkeypatch):
+    from tradingbot.broker import rebalance
+    b = _budget_broker(monkeypatch, 100_950.0, {}, budget=100.0, reserve=100_900.0)
+    assert b.ensure_budget() == {} and b.equity() == 50.0
+    rebalance(b, {"SPY": 0.5, "QQQ": 0.01}, {"SPY": 600.0, "QQQ": 600.0}, min_trade_value=1.0)
+    # 0.5 * $50 = $25 of SPY as a fractional order; QQQ's $0.50 is under the $1 minimum
+    assert b.s.orders == [{"symbol": "SPY", "qty": "0.041667", "side": "buy", "type": "market", "time_in_force": "day"}]
+
+
+def test_fx_reset_archives_and_starts_new(tmp_path, monkeypatch):
+    import json
+    from tradingbot.fx import SimFxBroker
+    p = tmp_path / "fx.json"
+    p.write_text(json.dumps({"cash": 100_500.0, "start": 100_000.0, "positions": {}, "fills": [], "nav_history": []}))
+    br = SimFxBroker(state_path=str(p))
+    out = br.reset(100.0)
+    assert out["old_nav"] == 100_500.0 and (tmp_path / out["archived"]).exists()
+    new = json.loads(p.read_text())
+    assert new["cash"] == 100.0 and new["start"] == 100.0 and new["previous"]["final_nav"] == 100_500.0

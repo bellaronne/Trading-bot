@@ -25,8 +25,11 @@ def completed_bars(df, now=None):
     return df
 
 
-def make_broker(kind: str, **kw):
-    return AlpacaPaperBroker() if kind == "alpaca" else PaperBroker(**kw)
+def make_broker(kind: str, capital: dict | None = None, **kw):
+    if kind == "alpaca":
+        c = capital or {}
+        return AlpacaPaperBroker(c.get("budget"), c.get("reserve"), c.get("since"))
+    return PaperBroker(**kw)
 
 
 def overnight_weights(cfg: dict | None, now=None) -> dict[str, float]:
@@ -65,6 +68,7 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
             _log(rec)
             return rec
         broker.cancel_open_orders()  # never stack orders across cycles
+    budget_info = broker.ensure_budget() if hasattr(broker, "ensure_budget") else {}
     import pandas as pd
     vols, prices, closes, bars = {}, {}, {}, {}
     night = overnight_weights(overnight, now)
@@ -98,6 +102,8 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
               "signals": exposures, "overnight": night, "targets": {k: round(v, 4) for k, v in targets.items()},
               "prices": prices, "fills": [f.__dict__ for f in fills],
               "positions": broker.positions()}
+    if budget_info:
+        record["budget"] = budget_info
     _log(record)
     return record
 

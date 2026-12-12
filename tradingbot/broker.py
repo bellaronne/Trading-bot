@@ -127,7 +127,10 @@ def rebalance(broker, targets: dict[str, float], prices: dict[str, float],
         full_exit = tgt == 0.0 and cur_qty > 0
         if abs(tgt - cur_w) <= band and not full_exit:
             continue
-        delta = int(tgt * eq / prices[s]) - cur_qty
+        want = tgt * eq / prices[s]
+        delta = (round(want, 6) if getattr(broker, "fractional", False) else int(want)) - cur_qty
+        if full_exit:
+            delta = -cur_qty
         if abs(delta) * prices[s] >= min_trade_value or full_exit:
             orders.append((s, delta))
     fills = []
@@ -139,16 +142,50 @@ def rebalance(broker, targets: dict[str, float], prices: dict[str, float],
 
 
 class AlpacaPaperBroker:
-    """Thin adapter over Alpaca's paper endpoint with the same interface used by the runner."""
-    BASE = "https://paper-api.alpaca.markets"
+    """Thin adapter over Alpaca's paper endpoint with the same interface used by the runner.
 
-    def __init__(self):
+    With `budget` set, the bot trades only that many dollars of the account
+    (fractional shares, $1 minimum order). The rest is a fixed `reserve`
+    that is never traded: book equity = account equity - reserve. Until the
+    reserve is pinned in tradingbot.json, it is measured each run as account
+    equity - budget, after closing any positions left over from a larger book."""
+    BASE = "https://paper-api.alpaca.markets"
+    MIN_ORDER = 1.0   # Alpaca's minimum notional for fractional orders
+
+    def __init__(self, budget: float | None = None, reserve: float | None = None,
+                 since: str | None = None):
         key, secret = os.environ.get("ALPACA_API_KEY"), os.environ.get("ALPACA_SECRET_KEY")
         if not key or not secret:
             raise SystemExit("set ALPACA_API_KEY and ALPACA_SECRET_KEY for --broker alpaca")
         self.s = requests.Session()
         self.s.headers.update({"APCA-API-KEY-ID": key, "APCA-API-SECRET-KEY": secret})
         self.acct = Account(cash=0.0)
+        self.budget, self.reserve, self.since = budget, reserve, since
+        self.fractional = budget is not None
+
+    def _account_equity(self) -> float:
+        return float(self._get("/v2/account")["equity"])
+
+    def ensure_budget(self, wait_s: float = 60.0) -> dict:
+        """Shrink the book to `budget` when no reserve is pinned yet: close every
+        position that belongs to a larger book, wait for the fills, then set the
+        reserve so book equity equals the budget. Returns what it did."""
+        import time
+        if self.budget is None or self.reserve is not None:
+            return {}
+        held = self._get("/v2/positions")
+        gross = sum(abs(float(p["market_value"])) for p in held)
+        closed = False
+        if gross > 2 * self.budget:
+            self.s.delete(self.BASE + "/v2/positions?cancel_orders=true", timeout=30).raise_for_status()
+            closed = True
+            t0 = time.time()
+            while self._get("/v2/positions") and time.time() - t0 < wait_s:
+                time.sleep(2)
+            if self._get("/v2/positions"):
+                raise RuntimeError("positions still open after closing the large book; try next run")
+        self.reserve = self._account_equity() - self.budget
+        return {"closed_large_book": closed, "reserve": round(self.reserve, 2)}
 
     def _get(self, path):
         r = self.s.get(self.BASE + path, timeout=20)
@@ -165,13 +202,19 @@ class AlpacaPaperBroker:
         self.s.delete(self.BASE + "/v2/orders", timeout=20).raise_for_status()
 
     def equity(self, prices=None):
-        return float(self._get("/v2/account")["equity"])
+        return self._account_equity() - (self.reserve or 0.0)
 
     def peak_equity(self, max_drawdown: float | None = None) -> float:
         """Peak daily equity over the past year (Alpaca portfolio history), re-armed
         after each breaker trip exactly as the backtest does."""
         h = self._get("/v2/account/portfolio/history?period=1A&timeframe=1D")
-        return rearmed_peak([v for v in (h.get("equity") or []) if v], max_drawdown)
+        eq = h.get("equity") or []
+        if self.budget is not None:     # only the days since the budgeted book started
+            if self.reserve is None or not self.since:
+                return 0.0
+            start = datetime.fromisoformat(self.since).replace(tzinfo=timezone.utc).timestamp()
+            eq = [v - self.reserve for v, t in zip(eq, h.get("timestamp") or []) if v and t >= start]
+        return rearmed_peak([v for v in eq if v], max_drawdown)
 
     def drawdown(self, prices=None, max_drawdown: float | None = None):
         eq = self.equity()
@@ -182,11 +225,19 @@ class AlpacaPaperBroker:
         return self._get(f"/v2/orders?status=all&limit={n}&direction=desc")
 
     def submit(self, symbol, qty, price=None, when=None):
-        qty = int(qty)
-        if qty == 0:
-            return None
+        if self.fractional:
+            qty = round(float(qty), 6)
+            if qty < 0:
+                qty = -min(-qty, self.positions().get(symbol, 0.0))   # never sell more than held
+            full_exit = qty < 0 and abs(qty) >= self.positions().get(symbol, 0.0)
+            if qty == 0 or (price and abs(qty) * price < self.MIN_ORDER and not full_exit):
+                return None
+        else:
+            qty = int(qty)
+            if qty == 0:
+                return None
         r = self.s.post(self.BASE + "/v2/orders", timeout=20, json={
-            "symbol": symbol, "qty": abs(qty), "side": "buy" if qty > 0 else "sell",
+            "symbol": symbol, "qty": str(abs(qty)), "side": "buy" if qty > 0 else "sell",
             "type": "market", "time_in_force": "day"})
         r.raise_for_status()
         o = r.json()

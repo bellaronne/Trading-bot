@@ -60,6 +60,8 @@ def main(argv=None):
     fp.add_argument("--broker", choices=["sim", "oanda"], default="sim",
                     help="sim = self-hosted paper account in state/ (default); oanda = OANDA practice")
     sub.add_parser("fx-report", help="show the forex paper account")
+    fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
+    fr.add_argument("--cash", type=float, required=True)
 
     sub.add_parser("status", help="show local paper account")
     sub.add_parser("report", help="show Alpaca paper account: equity, drawdown, positions, recent orders")
@@ -101,7 +103,7 @@ def main(argv=None):
             print("  ".join(f"{r[k]:>14.3f}" if isinstance(r[k], float) else f"{r[k]:>14}" for k in keys))
     elif a.cmd == "paper":
         broker = (make_broker("local", state_path=STATE, starting_cash=a.cash)
-                  if a.broker == "local" else make_broker("alpaca"))
+                  if a.broker == "local" else make_broker("alpaca", cfg.get("capital")))
         strat = get_strategy(strat_name)
         if a.loop:
             run_loop(syms, strat, broker, risk, a.interval, a.iterations, cfg.get("overnight"))
@@ -169,6 +171,9 @@ def main(argv=None):
                                             "unrealised_usd": round(br._unreal_usd(p, br.st["positions"][p]), 2)}
                                         for p, u in br.positions().items()},
                           "fills": len(br.st["fills"]), "recent_fills": br.st["fills"][-7:]}, indent=2))
+    elif a.cmd == "fx-reset":
+        from .fx import SimFxBroker
+        print(json.dumps(SimFxBroker().reset(a.cash), indent=2))
     elif a.cmd == "reset":
         Path(STATE).unlink(missing_ok=True)
         print("paper account reset")

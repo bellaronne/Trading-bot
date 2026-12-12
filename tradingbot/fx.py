@@ -250,6 +250,23 @@ class SimFxBroker:
                        "fills": [], "nav_history": []}
         self._px: dict[str, float] = {}
 
+    def reset(self, cash: float) -> dict:
+        """Close every position at the latest quote (half spread paid, as for any
+        order), archive the old account next to the state file, and start a new
+        account with `cash`. Used to change the size of the sleeve."""
+        import json
+        from datetime import datetime, timezone
+        for p, u in list(self.positions().items()):
+            self.market_order(p, -u)
+        old_nav = round(self.nav(), 2)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+        archive = self.path.with_name(f"{self.path.stem}_{int(self.st['start'])}_{stamp}.json")
+        archive.write_text(json.dumps(self.st, indent=2))
+        self.st = {"cash": float(cash), "start": float(cash), "positions": {}, "fills": [], "nav_history": [],
+                   "previous": {"archive": archive.name, "start": self.st["start"], "final_nav": old_nav}}
+        self.save()
+        return {"archived": archive.name, "old_nav": old_nav, "new_cash": float(cash)}
+
     # prices
     def price(self, pair: str) -> float:
         if pair not in self._px:
@@ -365,7 +382,7 @@ def fx_run_once(cfg: dict, broker=None) -> dict:
     for p in pairs:
         units = int(round(new_w[p] * nav / usd_per_unit(p, last[p])))
         delta = units - int(held.get(p, 0))
-        if delta and abs(delta) * usd_per_unit(p, last[p]) >= 1000:
+        if delta and abs(delta) * usd_per_unit(p, last[p]) >= max(1.0, 0.01 * nav):   # $1000 on $100k
             res = br.market_order(p, delta)
             fill = res.get("orderFillTransaction", {})
             orders.append({"pair": p, "units": delta, "price": fill.get("price"),

@@ -5,6 +5,7 @@ The owner has delegated judgement calls on the bot. Alert them about changes ins
 ## Safety
 - Paper trading only. ETF sleeve on Alpaca **paper**. Forex sleeve in the self-hosted sim (`state/fx_paper_account.json`).
 - ETF sleeve: no leverage (`max_gross <= 1.0`), no shorting, no options.
+- Size: each sleeve trades a $100 book (owner request, 2026-12-12). ETF: `capital.budget` in `tradingbot.json`, fractional shares, $1 minimum order. The rest of the Alpaca account is a fixed `capital.reserve` that is never traded. Forex: the sim account restarted at $100 (`fx-reset`, old account archived in `state/`). Never raise the budget without the owner asking.
 - Forex sleeve: long/short allowed, gross leverage `<= 3x`.
 - Never print, log or commit the Alpaca keys (they are in the Trading-bot environment). Never read `.env` files.
 - Never edit `state/fx_paper_account.json` by hand.
