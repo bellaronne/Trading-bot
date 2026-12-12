@@ -1,0 +1,17 @@
+{
+ "cash": 100.0,
+ "start": 100.0,
+ "positions": {},
+ "fills": [],
+ "nav_history": [
+  {
+   "time": "2026-12-12T18:41:00.280009+00:00",
+   "nav": 100.0
+  }
+ ],
+ "previous": {
+  "archive": "fx_paper_account_100000_20261212.json",
+  "start": 100000.0,
+  "final_nav": 101191.3
+ }
+}

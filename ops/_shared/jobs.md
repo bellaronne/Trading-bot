@@ -1,0 +1,42 @@
+# Jobs - every scheduled task and what it runs
+
+Each job is a scheduled task. Times are New York time, weekdays unless noted. The task prompt names the job, and this file holds what each job does.
+
+| Job | When | Runs | Session |
+|---|---|---|---|
+| ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
+| Forex cycle | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
+| Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
+| Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
+
+## Dashboard
+- **Artifact:** slug `6ddd0981-08f6-4706-ac21-a6cc7ca32eb3`.
+- **Refreshing a dataset:**
+  1. Upload each `dashboard/*.json` file with `upload_asset`.
+  2. Read `datasets/<id>` with `db_get` to get its version.
+  3. Merge the new `source.url` and `updated.at`, passing that version as `ifVersion`.
+- **Dataset ids:** account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog, fx_account, fx_positions, fx_nav.
+
+## Alert rule
+Send one push notification only when something needs attention:
+- a cycle errored or didn't run;
+- orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
+- a sleeve's drawdown reaches 10%;
+- the forex cycle did not run today (no `fx` commit);
+- a strategy or setting changed, or you fixed a bug.
+
+Otherwise stay quiet.
+
+## Forex cycle, step by step
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
+2. If `git log -1 --format=%s -- state/fx_paper_account.json` already says `fx: daily cycle <today's New York date>`, stop: never run two cycles in one day.
+3. Run `python3 -m tradingbot fx-paper` exactly once, then `python3 -m tradingbot fx-report`.
+4. Commit only `state/fx_paper_account.json` as `fx: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
+
+## Daily health check, step by step
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
+2. Refresh the dashboard, as in Dashboard above. Then check the artifact's `data/users/u_XINEgwNFNH1rdb35DhgPcA/runs` for faults.
+3. Run `python3 -m tradingbot report` and `python3 -m tradingbot fx-report`.
+4. Fix clear bugs yourself: tests must pass, follow the Git section of [rules](rules.md), and add a Changelog note.
+5. Apply the alert rule. End with a two-line summary covering both sleeves.

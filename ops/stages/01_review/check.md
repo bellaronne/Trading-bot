@@ -1,0 +1,1 @@
+pass - 25 tests passed (python3 -m pytest -q); the one code bug (duplicate daily rows in 20y forex closes) is fixed in 92b9ba5 with a test; the scheduler gap on Fri 12-11 is outside the repo and is reported

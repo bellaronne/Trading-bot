@@ -1,0 +1,389 @@
+import numpy as np
+import pandas as pd
+
+from tradingbot.backtest import run_backtest
+from tradingbot.broker import PaperBroker, rebalance
+from tradingbot.indicators import rsi
+from tradingbot.risk import RiskConfig, target_weights
+from tradingbot.strategies import RsiMeanReversion, SmaCross, TrendEnsemble, TrendRsiCombo
+
+
+def bars(prices):
+    idx = pd.date_range("2020-01-01", periods=len(prices), freq="B", tz="UTC")
+    p = pd.Series(prices, index=idx, dtype=float)
+    return pd.DataFrame({"open": p, "high": p * 1.01, "low": p * 0.99, "close": p, "volume": 1e6})
+
+
+def test_rsi_bounds():
+    r = rsi(pd.Series(np.random.default_rng(0).normal(0, 1, 300).cumsum() + 100)).dropna()
+    assert r.between(0, 100).all()
+
+
+def test_sma_cross_has_no_lookahead():
+    df = bars(np.linspace(100, 200, 300))
+    full = SmaCross().signal(df)
+    for t in (150, 220, 299):
+        assert SmaCross().signal(df.iloc[: t + 1]).iloc[-1] == full.iloc[t]
+
+
+def test_uptrend_goes_long():
+    df = bars(np.linspace(100, 200, 300))
+    assert SmaCross().signal(df).iloc[-1] == 1.0
+
+
+def test_broker_long_only_and_cash():
+    b = PaperBroker(persist=False, starting_cash=1000, slippage_bps=0)
+    assert b.submit("X", 5, 100).qty == 5
+    assert b.acct.cash == 500
+    assert b.submit("X", 100, 100).qty == 5  # capped by cash
+    assert b.submit("X", -50, 100).qty == 10  # cannot sell more than held
+    assert b.positions() == {}
+    assert b.acct.cash == 1000
+
+
+def test_risk_caps_and_breaker():
+    cfg = RiskConfig(max_position=0.3)
+    w = target_weights({"A": 1, "B": 1}, {"A": 0.10, "B": 0.30}, cfg)
+    assert w["A"] <= 0.3 and w["B"] < w["A"]
+    assert target_weights({"A": 1}, {"A": 0.1}, cfg, drawdown=0.5) == {"A": 0.0}
+
+
+def test_risk_hits_portfolio_vol_target():
+    cfg = RiskConfig(max_position=1.0, max_gross=1.0, vol_target=0.10)
+    cov = pd.DataFrame([[0.04, 0.0], [0.0, 0.04]], index=list("AB"), columns=list("AB"))
+    w = target_weights({"A": 1, "B": 1}, {"A": 0.2, "B": 0.2}, cfg, cov=cov)
+    pv = np.sqrt(np.array([w["A"], w["B"]]) @ cov.to_numpy() @ np.array([w["A"], w["B"]]))
+    assert abs(pv - 0.10) < 1e-9
+
+
+def test_rebalance_band_skips_small_drift():
+    b = PaperBroker(persist=False, starting_cash=10_000, slippage_bps=0)
+    rebalance(b, {"A": 0.5}, {"A": 100.0})
+    assert rebalance(b, {"A": 0.52}, {"A": 100.0}, band=0.03) == []
+    assert rebalance(b, {"A": 0.60}, {"A": 100.0}, band=0.03)
+
+
+def test_rebalance_hits_targets():
+    b = PaperBroker(persist=False, starting_cash=10_000, slippage_bps=0)
+    rebalance(b, {"A": 0.5}, {"A": 100.0})
+    assert b.positions() == {"A": 50}
+    rebalance(b, {"A": 0.0}, {"A": 100.0})
+    assert b.positions() == {}
+
+
+def test_backtest_runs():
+    rng = np.random.default_rng(1)
+    data = {s: bars(100 * np.exp(np.cumsum(rng.normal(0.0004, 0.01, 600)))) for s in "AB"}
+    for strat in (SmaCross(), RsiMeanReversion(), TrendRsiCombo(), TrendEnsemble()):
+        res = run_backtest(data, strat)
+        assert len(res.equity) == 600
+        assert res.stats["max_drawdown"] <= 0
+
+
+def test_runner_skips_when_market_closed(tmp_path, monkeypatch):
+    from tradingbot import runner
+    from tradingbot.strategies import SmaCross
+
+    class Closed:
+        def market_open(self): return False
+        def equity(self, prices=None): return 1000.0
+        def positions(self): return {}
+
+    monkeypatch.setattr(runner, "LOG", tmp_path / "log.jsonl")
+    rec = runner.run_once(["SPY"], SmaCross(), Closed())
+    assert rec["skipped"] == "market closed"
+
+
+def test_all_strategies_backtest_without_lookahead():
+    from tradingbot.strategies import STRATEGIES, exposures_panel, get_strategy
+    rng = np.random.default_rng(2)
+    data = {s: bars(100 * np.exp(np.cumsum(rng.normal(0.0005, 0.012, 700)))) for s in "ABC"}
+    for name in STRATEGIES:
+        strat = get_strategy(name)
+        full = exposures_panel(strat, data)
+        cut = {s: df.iloc[:500] for s, df in data.items()}
+        part = exposures_panel(strat, cut)
+        assert (full.iloc[:500].round(9) == part.round(9)).all().all(), name
+        assert run_backtest(data, strat).equity.notna().all()
+
+
+def test_fx_cycle_with_fake_broker(tmp_path, monkeypatch):
+    from tradingbot import fx
+    rng = np.random.default_rng(3)
+    idx = pd.date_range("2024-01-01", periods=200, freq="B", tz="UTC")
+    closes = pd.DataFrame({"EUR_USD": 1.1 * np.exp(np.cumsum(rng.normal(0.001, 0.005, 200))),
+                           "USD_JPY": 150 * np.exp(np.cumsum(rng.normal(-0.001, 0.005, 200)))}, index=idx)
+
+    class Fake:
+        def __init__(self): self.pos, self.orders = {}, []
+        def daily_closes(self, pairs, count=300): return closes[pairs]
+        def nav(self): return 100_000.0
+        def positions(self): return dict(self.pos)
+        def market_order(self, pair, units):
+            self.pos[pair] = self.pos.get(pair, 0) + units; self.orders.append((pair, units))
+            return {"orderFillTransaction": {"price": "1"}}
+
+    monkeypatch.chdir(tmp_path)
+    br = Fake()
+    cfg = {"fx": {"strategy": "fx_trend_daily", "pairs": ["EUR_USD", "USD_JPY"],
+                  "risk": {"vol_target": 0.15, "max_gross": 3.0, "max_pair": 1.0, "band": 0.25}}}
+    rec = fx.fx_run_once(cfg, br)
+    assert br.pos["EUR_USD"] > 0 and br.pos["USD_JPY"] < 0  # trend up -> long, trend down -> short
+    notional = br.pos["EUR_USD"] * closes["EUR_USD"].iloc[-1] + abs(br.pos["USD_JPY"])
+    assert notional <= 3.0 * 100_000 + 1
+    n = len(br.orders)
+    fx.fx_run_once(cfg, br)  # same data again: inside the band, no new orders
+    assert len(br.orders) == n
+
+
+def test_sim_fx_broker_accounting(tmp_path):
+    from tradingbot.fx import SimFxBroker
+    b = SimFxBroker(str(tmp_path / "fx.json"), spread_bps=0)
+    b._px = {"EUR_USD": 1.10, "USD_JPY": 150.0}
+    b.market_order("EUR_USD", 10_000)       # long 10k EUR at 1.10
+    b.market_order("USD_JPY", -10_000)      # short 10k USD at 150
+    b._px = {"EUR_USD": 1.12, "USD_JPY": 147.0}
+    assert abs(b.nav() - (100_000 + 200 + 10_000 * 3 / 147)) < 1e-6
+    b.market_order("EUR_USD", -15_000)      # close long (+200 realised) and flip short 5k at 1.12
+    assert abs(b.st["cash"] - 100_200) < 1e-6
+    assert b.positions()["EUR_USD"] == -5_000 and b.st["positions"]["EUR_USD"]["avg"] == 1.12
+    b.save()
+    assert SimFxBroker(str(tmp_path / "fx.json")).positions() == b.positions()
+
+
+def _ohlc_panel(n=400, seed=5):
+    rng = np.random.default_rng(seed)
+    idx = pd.date_range("2024-01-01", periods=n, freq="D", tz="UTC")
+    c = pd.DataFrame({p: 1.1 * np.exp(np.cumsum(rng.normal(0, 0.006, n))) for p in ("EUR_USD", "GBP_USD")}, index=idx)
+    o = c.shift().fillna(c.iloc[0])
+    wig = pd.DataFrame(np.abs(rng.normal(0, 0.003, c.shape)), index=idx, columns=c.columns)
+    return {"open": o, "close": c, "high": np.maximum(o, c) * (1 + wig), "low": np.minimum(o, c) * (1 - wig)}
+
+
+def test_pattern_strategies_have_no_lookahead():
+    from tradingbot.fx_patterns import PATTERN_STRATEGIES
+    px = _ohlc_panel()
+    cut = {k: v.iloc[:300] for k, v in px.items()}
+    for name, fn in PATTERN_STRATEGIES.items():
+        full, part = fn(px), fn(cut)
+        assert (full.iloc[:300].round(9) == part.round(9)).all().all(), name
+        assert set(np.unique(full.to_numpy())) <= {-1.0, 0.0, 1.0}, name
+
+
+def test_fvg_detects_bullish_gap_and_trades_it():
+    from tradingbot.fx_patterns import fvg
+    idx = pd.date_range("2024-01-01", periods=40, freq="D", tz="UTC")
+    c = np.r_[np.full(20, 1.00), [1.00, 1.03, 1.06], np.full(17, 1.06)]
+    o = np.r_[c[0], c[:-1]]
+    h = np.maximum(o, c) + 0.002
+    l = np.minimum(o, c) - 0.002
+    # candle 22's low (1.058) is above candle 20's high (1.002): bullish gap
+    px = {k: pd.DataFrame({"EUR_USD": v}, index=idx) for k, v in
+          (("open", o), ("high", h), ("low", l), ("close", c))}
+    mom = fvg(px, "momentum")["EUR_USD"]
+    assert mom.iloc[22] == 1.0 and mom.iloc[:22].eq(0).all()
+    fade = fvg(px, "fade")["EUR_USD"]
+    assert fade.iloc[22] == -1.0
+
+
+def _fake_rates():
+    idx = pd.to_datetime(["2023-01-01", "2024-01-01"]).tz_localize("UTC")
+    return pd.DataFrame({"USD": [4.0, 5.0], "EUR": [2.0, 3.0], "JPY": [0.0, 0.1],
+                         "AUD": [3.0, 4.5]}, index=idx)
+
+
+def test_carry_signals_follow_rate_differentials():
+    from tradingbot.fx_carry import carry_rank, carry_sign, rate_diff
+    idx = pd.date_range("2024-02-01", periods=30, freq="D", tz="UTC")
+    pairs = ["EUR_USD", "USD_JPY", "AUD_USD"]
+    closes = pd.DataFrame(1.0, index=idx, columns=pairs)
+    d = rate_diff(pairs, idx, _fake_rates())
+    assert d.iloc[-1].round(6).to_dict() == {"EUR_USD": -2.0, "USD_JPY": 4.9, "AUD_USD": -0.5}
+    s = carry_sign(closes, d).iloc[-1]
+    assert (s["EUR_USD"], s["USD_JPY"], s["AUD_USD"]) == (-1.0, 1.0, 0.0)
+    r = carry_rank(closes, d, k=1).iloc[-1]   # AUD yields most, JPY least
+    assert (r["AUD_USD"], r["USD_JPY"], r["EUR_USD"]) == (1.0, 1.0, 0.0)
+
+
+def test_sim_fx_broker_accrues_financing(tmp_path, monkeypatch):
+    from tradingbot import fx_carry
+    from tradingbot.fx import SimFxBroker
+    monkeypatch.setattr(fx_carry, "load_rates", _fake_rates)
+    b = SimFxBroker(str(tmp_path / "fx.json"), spread_bps=0)
+    b._px = {"USD_JPY": 150.0}
+    t0 = pd.Timestamp("2024-03-01", tz="UTC")
+    assert b.accrue_financing(t0) == 0.0          # first call only sets the clock
+    b.market_order("USD_JPY", 100_000)            # long USD vs JPY: earn 4.9% - 0.5% markup
+    got = b.accrue_financing(t0 + pd.Timedelta(days=365))
+    assert abs(got - 100_000 * (0.049 - fx_carry.SWAP_MARKUP)) < 1e-6
+    assert abs(b.st["cash"] - 100_000 - got) < 1e-6
+
+
+def test_deflated_sharpe_penalises_many_trials():
+    from tradingbot.validation import deflated_sharpe, psr
+    rng = np.random.default_rng(1)
+    good = pd.Series(rng.normal(0.001, 0.01, 2000))          # true Sharpe ~1.6/yr
+    noise = {f"n{i}": pd.Series(rng.normal(0, 0.01, 2000)) for i in range(50)}
+    assert psr(good) > 0.95
+    few = deflated_sharpe(good, {"good": good, **dict(list(noise.items())[:2])})
+    many = deflated_sharpe(good, {"good": good, **noise})
+    assert many["dsr"] < few["dsr"] and many["n_trials"] == 51
+
+
+def test_carry_vix_steps_aside_in_panics_using_prior_day():
+    from tradingbot.fx_carry import carry_sign, carry_vix
+    idx = pd.date_range("2024-03-01 21:00", periods=6, freq="D", tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["USD_JPY"])
+    diff = pd.DataFrame(4.0, index=idx, columns=["USD_JPY"])
+    vix = pd.Series([15, 15, 45, 15, 15, 15.0], index=idx.normalize())
+    got = carry_vix(closes, diff, vix=vix)["USD_JPY"].tolist()
+    assert got == [1.0, 1.0, 1.0, 0.0, 1.0, 1.0]      # VIX spike on day 3 acts on day 4
+    assert carry_vix(closes, diff, vix=pd.Series(dtype=float)).equals(carry_sign(closes, diff))
+
+
+def test_breaker_rearms_like_backtest():
+    from tradingbot.broker import rearmed_peak
+    eq = [100, 120, 80, 80, 81, 82]          # -33% from 120: breaker trips at 80
+    assert rearmed_peak(eq) == 120            # without re-arm: stuck vs 120 for a year
+    assert rearmed_peak(eq, 0.30) == 82       # re-armed at 80, new peak 82
+    assert rearmed_peak([100, 110, 95], 0.30) == 110
+
+
+def test_live_signals_skip_the_forming_daily_bar():
+    from tradingbot.runner import completed_bars
+    idx = pd.to_datetime(["2026-12-04 14:30", "2026-12-07 14:30", "2026-12-08 14:30"]).tz_localize("UTC")
+    df = pd.DataFrame({"close": [1.0, 2.0, 3.0]}, index=idx)
+    now = pd.Timestamp("2026-12-08 11:00", tz="America/New_York")
+    assert list(completed_bars(df, now)["close"]) == [1.0, 2.0]
+    after = pd.Timestamp("2026-12-09 09:35", tz="America/New_York")
+    assert list(completed_bars(df, after)["close"]) == [1.0, 2.0, 3.0]
+
+
+def test_cot_crowding_maps_currencies_to_pair_direction():
+    from tradingbot.fx_cot import crowded
+    wk = pd.date_range("2020-01-04", periods=120, freq="7D", tz="UTC")
+    rng = np.random.default_rng(0)
+    cot = pd.DataFrame({"EUR": rng.normal(0, 0.1, 120), "JPY": rng.normal(0, 0.1, 120)}, index=wk)
+    cot.iloc[-1] = [0.9, 0.9]                  # record speculative longs in EUR and JPY
+    idx = pd.date_range(wk[-1], periods=3, freq="D", tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["EUR_USD", "USD_JPY"])
+    c = crowded(closes, cot).iloc[-1]
+    assert c["EUR_USD"] == 1.0 and c["USD_JPY"] == -1.0   # long JPY = short USD_JPY
+
+
+def test_overnight_sleeve_buys_last_run_and_sells_first_run():
+    from tradingbot.runner import combine_targets, overnight_weights
+    cfg = {"symbols": ["QQQ", "SMH"], "weight": 0.2, "buy_hour": 15}
+    late = pd.Timestamp("2026-12-08 15:35", tz="America/New_York")
+    early = pd.Timestamp("2026-12-09 09:35", tz="America/New_York")
+    assert overnight_weights(cfg, late) == {"QQQ": 0.1, "SMH": 0.1}
+    assert overnight_weights(cfg, early) == {"QQQ": 0.0, "SMH": 0.0}
+    core = {"SPY": 0.5, "QQQ": 0.5}
+    t = combine_targets(core, overnight_weights(cfg, late), 0.2)
+    assert abs(t["QQQ"] - 0.5) < 1e-9 and abs(t["SPY"] - 0.4) < 1e-9 and abs(t["SMH"] - 0.1) < 1e-9
+    assert abs(sum(t.values()) - 1.0) < 1e-9          # never levered
+    t2 = combine_targets(core, overnight_weights(cfg, early), 0.2)
+    assert t2["SMH"] == 0.0 and abs(t2["QQQ"] - 0.4) < 1e-9
+    assert combine_targets(core, {}, 0.0) == core
+
+
+def test_load_closes_one_row_per_day(monkeypatch):
+    import pandas as pd
+    from tradingbot import fx
+    idx = {"EUR_USD": ["2026-12-10", "2026-12-11", "2026-12-12 05:20:20"],
+           "GBP_USD": ["2026-12-10", "2026-12-11", "2026-12-12 05:49:42"]}
+
+    def fake(sym, range_="20y"):
+        p = "EUR_USD" if sym.startswith("EUR") else "GBP_USD"
+        return pd.DataFrame({"close": [1.0, 1.1, 1.2]}, index=pd.to_datetime(idx[p], utc=True, format="mixed"))
+    monkeypatch.setattr(fx, "fetch_bars", fake)
+    c = fx.load_closes(["EUR_USD", "GBP_USD"])
+    assert len(c) == 3 and not c.index.duplicated().any()
+
+
+def test_dollar_carry_vix_all_one_side():
+    import pandas as pd
+    from tradingbot.fx_carry import dollar_carry_vix
+    idx = pd.date_range("2024-01-01", periods=3, tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["EUR_USD", "USD_JPY"])
+    # foreign yields: EUR +2 vs USD, JPY -4 vs USD (USD_JPY diff = +4) -> avg foreign -1 -> long USD
+    diff = pd.DataFrame({"EUR_USD": [2.0] * 3, "USD_JPY": [4.0] * 3}, index=idx)
+    vix = pd.Series([20.0, 40.0, 20.0], index=idx - pd.Timedelta(days=1))
+    w = dollar_carry_vix(closes, diff, vix=vix)
+    assert list(w.iloc[0]) == [-1.0, 1.0] and list(w.iloc[1]) == [0.0, 0.0]
+
+
+class _FakeResp:
+    def __init__(self, data=None):
+        self.data = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self.data
+
+
+class _FakeAlpaca:
+    """Stands in for requests.Session against Alpaca's paper API."""
+    def __init__(self, equity, positions):
+        self.equity, self.pos, self.orders, self.headers = equity, positions, [], {}
+
+    def get(self, url, timeout=None):
+        if url.endswith("/v2/account"):
+            return _FakeResp({"equity": str(self.equity), "cash": "0"})
+        if url.endswith("/v2/positions"):
+            return _FakeResp([{"symbol": s, "qty": str(q), "market_value": str(q * 100)} for s, q in self.pos.items()])
+        raise AssertionError(url)
+
+    def delete(self, url, timeout=None):
+        if "/v2/positions" in url:
+            self.pos = {}
+        return _FakeResp()
+
+    def post(self, url, timeout=None, json=None):
+        self.orders.append(json)
+        return _FakeResp({"submitted_at": "t", "side": json["side"]})
+
+
+def _budget_broker(monkeypatch, equity, positions, **kw):
+    from tradingbot.broker import AlpacaPaperBroker
+    monkeypatch.setenv("ALPACA_API_KEY", "x")
+    monkeypatch.setenv("ALPACA_SECRET_KEY", "y")
+    b = AlpacaPaperBroker(**kw)
+    b.s = _FakeAlpaca(equity, positions)
+    return b
+
+
+def test_budget_closes_large_book_then_trades_100(monkeypatch):
+    b = _budget_broker(monkeypatch, 101_000.0, {"TLT": 500.0}, budget=100.0)
+    info = b.ensure_budget(wait_s=0)
+    assert info == {"closed_large_book": True, "reserve": 100_900.0}
+    assert b.positions() == {} and b.equity() == 100.0
+
+
+def test_budget_keeps_small_book(monkeypatch):
+    b = _budget_broker(monkeypatch, 101_000.0, {"TLT": 0.5}, budget=100.0)
+    assert b.ensure_budget()["closed_large_book"] is False
+    assert b.positions() == {"TLT": 0.5}
+
+
+def test_pinned_reserve_and_fractional_orders(monkeypatch):
+    from tradingbot.broker import rebalance
+    b = _budget_broker(monkeypatch, 100_950.0, {}, budget=100.0, reserve=100_900.0)
+    assert b.ensure_budget() == {} and b.equity() == 50.0
+    rebalance(b, {"SPY": 0.5, "QQQ": 0.01}, {"SPY": 600.0, "QQQ": 600.0}, min_trade_value=1.0)
+    # 0.5 * $50 = $25 of SPY as a fractional order; QQQ's $0.50 is under the $1 minimum
+    assert b.s.orders == [{"symbol": "SPY", "qty": "0.041667", "side": "buy", "type": "market", "time_in_force": "day"}]
+
+
+def test_fx_reset_archives_and_starts_new(tmp_path, monkeypatch):
+    import json
+    from tradingbot.fx import SimFxBroker
+    p = tmp_path / "fx.json"
+    p.write_text(json.dumps({"cash": 100_500.0, "start": 100_000.0, "positions": {}, "fills": [], "nav_history": []}))
+    br = SimFxBroker(state_path=str(p))
+    out = br.reset(100.0)
+    assert out["old_nav"] == 100_500.0 and (tmp_path / out["archived"]).exists()
+    new = json.loads(p.read_text())
+    assert new["cash"] == 100.0 and new["start"] == 100.0 and new["previous"]["final_nav"] == 100_500.0
