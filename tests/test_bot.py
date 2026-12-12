@@ -285,3 +285,29 @@ def test_overnight_sleeve_buys_last_run_and_sells_first_run():
     t2 = combine_targets(core, overnight_weights(cfg, early), 0.2)
     assert t2["SMH"] == 0.0 and abs(t2["QQQ"] - 0.4) < 1e-9
     assert combine_targets(core, {}, 0.0) == core
+
+
+def test_load_closes_one_row_per_day(monkeypatch):
+    import pandas as pd
+    from tradingbot import fx
+    idx = {"EUR_USD": ["2026-12-10", "2026-12-11", "2026-12-12 05:20:20"],
+           "GBP_USD": ["2026-12-10", "2026-12-11", "2026-12-12 05:49:42"]}
+
+    def fake(sym, range_="20y"):
+        p = "EUR_USD" if sym.startswith("EUR") else "GBP_USD"
+        return pd.DataFrame({"close": [1.0, 1.1, 1.2]}, index=pd.to_datetime(idx[p], utc=True, format="mixed"))
+    monkeypatch.setattr(fx, "fetch_bars", fake)
+    c = fx.load_closes(["EUR_USD", "GBP_USD"])
+    assert len(c) == 3 and not c.index.duplicated().any()
+
+
+def test_dollar_carry_vix_all_one_side():
+    import pandas as pd
+    from tradingbot.fx_carry import dollar_carry_vix
+    idx = pd.date_range("2024-01-01", periods=3, tz="UTC")
+    closes = pd.DataFrame(1.0, index=idx, columns=["EUR_USD", "USD_JPY"])
+    # foreign yields: EUR +2 vs USD, JPY -4 vs USD (USD_JPY diff = +4) -> avg foreign -1 -> long USD
+    diff = pd.DataFrame({"EUR_USD": [2.0] * 3, "USD_JPY": [4.0] * 3}, index=idx)
+    vix = pd.Series([20.0, 40.0, 20.0], index=idx - pd.Timedelta(days=1))
+    w = dollar_carry_vix(closes, diff, vix=vix)
+    assert list(w.iloc[0]) == [-1.0, 1.0] and list(w.iloc[1]) == [0.0, 0.0]

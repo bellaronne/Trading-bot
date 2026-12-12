@@ -111,7 +111,12 @@ def carry_vix(closes, diff, threshold: float = 0.5, vix: pd.Series | None = None
     """Carry, stepped aside while the VIX is above 30: carry trades unwind
     together in risk-off panics (2008, 2020). Uses the VIX close of the
     previous calendar day, so it is always known before the FX bar closes."""
-    s = carry_sign(closes, diff, threshold)
+    return vix_gate(carry_sign(closes, diff, threshold), vix)
+
+
+def vix_gate(s: pd.DataFrame, vix: pd.Series | None = None) -> pd.DataFrame:
+    """Zero the exposures on days after a VIX close above VIX_OFF."""
+    closes = s
     vix = load_vix() if vix is None else vix
     if vix.empty:
         return s
@@ -123,4 +128,17 @@ def carry_vix(closes, diff, threshold: float = 0.5, vix: pd.Series | None = None
     return s.mul(pd.Series(on, index=closes.index), axis=0)
 
 
-CARRY_STRATEGIES = {"fx_carry": carry_sign, "fx_carry_vix": carry_vix, "fx_carry_rank": carry_rank, "fx_carry_trend": carry_trend}
+def dollar_carry_vix(closes, diff, threshold: float = 0.5, vix: pd.Series | None = None):
+    """Dollar carry (Lustig, Roussanov and Verdelhan, 2014): long every major
+    against USD when the average foreign 3-month rate beats the US rate by at
+    least 0.5%/yr, short them all when it trails by 0.5%, flat in between.
+    Same VIX>30 crash filter as fx_carry_vix."""
+    sign = pd.Series({p: (1.0 if p.endswith("_USD") else -1.0) for p in closes})
+    adv = diff.reindex(columns=closes.columns).mul(sign, axis=1)     # + = foreign currency yields more
+    avg = adv.mean(axis=1)
+    d = pd.Series(np.where(avg > threshold, 1.0, np.where(avg < -threshold, -1.0, 0.0)), index=closes.index)
+    want = pd.DataFrame(np.outer(d, sign), index=closes.index, columns=closes.columns)
+    return vix_gate(want, vix)
+
+
+CARRY_STRATEGIES = {"fx_carry": carry_sign, "fx_carry_vix": carry_vix, "fx_dollar_carry_vix": dollar_carry_vix, "fx_carry_rank": carry_rank, "fx_carry_trend": carry_trend}

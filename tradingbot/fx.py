@@ -134,8 +134,15 @@ def apply_band(cur: pd.Series, tgt: pd.Series, band: float) -> pd.Series:
 
 # ---------------------------------------------------------------- backtest
 
+def _one_per_day(s: pd.Series) -> pd.Series:
+    """Yahoo stamps the live (partial) daily bar with the fetch time, so pairs
+    fetched at different moments would otherwise get separate rows for one day."""
+    return s.groupby(s.index.normalize()).last()
+
+
 def load_closes(pairs=PAIRS, range_: str = "20y") -> pd.DataFrame:
-    return pd.DataFrame({p: fetch_bars(yahoo_symbol(p), range_=range_)["close"] for p in pairs}).ffill().dropna()
+    return pd.DataFrame({p: _one_per_day(fetch_bars(yahoo_symbol(p), range_=range_)["close"])
+                         for p in pairs}).ffill().dropna()
 
 
 def fx_backtest(closes: pd.DataFrame, strategy: str, risk: FxRisk | None = None,
