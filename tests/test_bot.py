@@ -387,3 +387,10 @@ def test_fx_reset_archives_and_starts_new(tmp_path, monkeypatch):
     assert out["old_nav"] == 100_500.0 and (tmp_path / out["archived"]).exists()
     new = json.loads(p.read_text())
     assert new["cash"] == 100.0 and new["start"] == 100.0 and new["previous"]["final_nav"] == 100_500.0
+
+
+def test_budget_waits_for_slow_closes(monkeypatch):
+    b = _budget_broker(monkeypatch, 101_000.0, {"QQQ": 11.0}, budget=100.0)
+    b.s.delete = lambda url, timeout=None: _FakeResp()     # close request accepted, fills not yet in
+    assert b.ensure_budget(wait_s=0) == {"closed_large_book": True, "pending_close": True}
+    assert b.reserve is None

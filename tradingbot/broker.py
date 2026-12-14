@@ -182,8 +182,8 @@ class AlpacaPaperBroker:
             t0 = time.time()
             while self._get("/v2/positions") and time.time() - t0 < wait_s:
                 time.sleep(2)
-            if self._get("/v2/positions"):
-                raise RuntimeError("positions still open after closing the large book; try next run")
+            if self._get("/v2/positions"):   # closes still filling (slow near the open): finish next run
+                return {"closed_large_book": True, "pending_close": True}
         self.reserve = self._account_equity() - self.budget
         return {"closed_large_book": closed, "reserve": round(self.reserve, 2)}
 

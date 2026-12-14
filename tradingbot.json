@@ -45,8 +45,8 @@
   },
   "capital": {
     "budget": 100.0,
-    "reserve": null,
-    "since": null,
+    "reserve": 101359.08,
+    "since": "2026-12-14T14:30:00",
     "note": "The bot trades only `budget` dollars of the Alpaca account; the reserve (account equity - budget, measured right after the large book was closed) is never traded."
   }
 }

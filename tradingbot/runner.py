@@ -69,6 +69,11 @@ def run_once(symbols: list[str], strategy: Strategy, broker, risk: RiskConfig | 
             return rec
         broker.cancel_open_orders()  # never stack orders across cycles
     budget_info = broker.ensure_budget() if hasattr(broker, "ensure_budget") else {}
+    if budget_info.get("pending_close"):
+        rec = {"time": datetime.now(timezone.utc).isoformat(), "skipped": "closing the large book; trading the budget next run",
+               "budget": budget_info, "positions": broker.positions()}
+        _log(rec)
+        return rec
     import pandas as pd
     vols, prices, closes, bars = {}, {}, {}, {}
     night = overnight_weights(overnight, now)
