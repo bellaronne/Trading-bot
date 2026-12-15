@@ -60,6 +60,8 @@ def main(argv=None):
     fp.add_argument("--broker", choices=["sim", "oanda"], default="sim",
                     help="sim = self-hosted paper account in state/ (default); oanda = OANDA practice")
     sub.add_parser("fx-report", help="show the forex paper account")
+    sub.add_parser("gold-paper", help="run one daily cycle of the gold 100x experiment (sim)")
+    sub.add_parser("gold-report", help="show the gold 100x experiment")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
     fr.add_argument("--cash", type=float, required=True)
 
@@ -171,6 +173,13 @@ def main(argv=None):
                                             "unrealised_usd": round(br._unreal_usd(p, br.st["positions"][p]), 2)}
                                         for p, u in br.positions().items()},
                           "fills": len(br.st["fills"]), "recent_fills": br.st["fills"][-7:]}, indent=2))
+    elif a.cmd == "gold-paper":
+        from .gold_x import run_live
+        print(json.dumps(run_live(cfg.get("gold")), indent=2, default=str))
+    elif a.cmd == "gold-report":
+        from .data import latest_price
+        from .gold_x import SYMBOL, load, summary
+        print(json.dumps(summary(load(), latest_price(SYMBOL)), indent=2, default=str))
     elif a.cmd == "fx-reset":
         from .fx import SimFxBroker
         print(json.dumps(SimFxBroker().reset(a.cash), indent=2))

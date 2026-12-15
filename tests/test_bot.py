@@ -394,3 +394,41 @@ def test_budget_waits_for_slow_closes(monkeypatch):
     b.s.delete = lambda url, timeout=None: _FakeResp()     # close request accepted, fills not yet in
     assert b.ensure_budget(wait_s=0) == {"closed_large_book": True, "pending_close": True}
     assert b.reserve is None
+
+
+def _gold_hourly(rows):
+    import pandas as pd
+    idx = pd.date_range("2026-12-15 22:00", periods=len(rows), freq="h", tz="UTC")
+    return pd.DataFrame(rows, columns=["high", "low"], index=idx)
+
+
+def test_gold_experiment_take_profit_and_stop():
+    from datetime import datetime, timezone
+    import pandas as pd
+    from tradingbot import gold_x
+    up = pd.Series([100.0] * 49 + [110.0])                     # above its 50-day average -> long
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
+    t0 = datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc)
+    out = gold_x.cycle(st, up, _gold_hourly([]), 4000.0, t0)
+    assert out["opened"]["side"] == "long" and out["opened"]["take_profit"] == 4080.0 and out["opened"]["stop"] == 3960.0
+    t1 = datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc)
+    out = gold_x.cycle(st, up, _gold_hourly([[4050, 3990], [4085, 4040]]), 4070.0, t1)
+    assert out["closed"]["outcome"] == "tripled" and out["closed"]["value"] == 300.0 and st["bankroll"] == 300.0
+    t2 = datetime(2026, 12, 17, 21, 50, tzinfo=timezone.utc)
+    hourly = pd.DataFrame([[4085, 3950]], columns=["high", "low"],
+                          index=pd.DatetimeIndex([pd.Timestamp("2026-12-17 01:00", tz="UTC")]))
+    out = gold_x.cycle(st, up, hourly, 4000.0, t2)             # one hour touches both: stop first
+    assert out["closed"]["outcome"] == "wiped" and st["bankroll"] == 200.0
+
+
+def test_gold_experiment_time_exit_with_costs():
+    from datetime import datetime, timezone
+    import pandas as pd
+    from tradingbot import gold_x
+    down = pd.Series([100.0] * 49 + [90.0])                    # below its average -> short
+    st = gold_x.new_state({"spread_bps": 0.0})
+    gold_x.cycle(st, down, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
+    out = gold_x.cycle(st, down, _gold_hourly([[4010, 3990]]), 3996.0,
+                       datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
+    # short 0.1% in favour at 100x = +10%; minus 1 day of 2.5%/yr financing on 100x notional
+    assert out["closed"]["outcome"] == "time" and abs(out["closed"]["value"] - 100 * (1.1 - 100 * 0.025 / 365)) < 0.02

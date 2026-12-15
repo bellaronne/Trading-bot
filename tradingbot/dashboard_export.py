@@ -105,28 +105,36 @@ def export_changelog():
 
 
 def export_fx():
-    from .fx import SimFxBroker, usd_per_unit
-    br = SimFxBroker()
-    nav = br.nav()
-    peak = max([h["nav"] for h in br.st["nav_history"]] + [nav, br.st["start"]])
-    gross = sum(abs(u) * usd_per_unit(p, br.price(p)) for p, u in br.positions().items())
-    _write("fx_account", [{"nav": nav, "start": br.st["start"], "pnl": nav - br.st["start"],
-                           "return": nav / br.st["start"] - 1, "drawdown": 1 - nav / peak,
-                           "gross_leverage": gross / nav if nav else 0.0,
-                           "fills": len(br.st["fills"]), "as_of": NOW}],
-           "Self-hosted forex paper account, state/fx_paper_account.json, marked at live Yahoo quotes.")
-    _write("fx_positions", [{"pair": p, "side": "long" if u > 0 else "short", "units": u,
-                             "notional_usd": abs(u) * usd_per_unit(p, br.price(p)),
-                             "weight": u * usd_per_unit(p, br.price(p)) / nav,
-                             "unrealised_usd": br._unreal_usd(p, br.st["positions"][p])}
-                            for p, u in br.positions().items()],
-           "Open forex positions in the self-hosted paper account; weight = signed notional / NAV.")
-    by_day = {}
-    for h in br.st["nav_history"]:
-        by_day[h["time"][:10]] = h["nav"]
+    """The forex panels now show the gold 100x experiment (owner request 2026-12-15)."""
+    from .data import latest_price
+    from .gold_x import SYMBOL, load, stake_multiple
+    st = load()
+    px = latest_price(SYMBOL)
+    o = st["open"]
+    open_pnl = (stake_multiple(o["side"], o["entry"], px, st["leverage"]) - 1) * o["stake"] if o else 0.0
+    nav = st["bankroll"] + open_pnl
+    by_day = {"start": st["start"]}
+    run = st["start"]
+    for a in st["attempts"]:
+        run += a["pnl"]
+        by_day[a["closed"][:10]] = round(run, 2)
     by_day[NOW[:10]] = round(nav, 2)
-    _write("fx_nav", [{"date": d, "nav": v} for d, v in sorted(by_day.items())],
-           "Forex paper account NAV after each daily cycle (last value per day), plus now.")
+    peak = max(list(by_day.values()) + [nav])
+    a = st["attempts"]
+    _write("fx_account", [{"nav": nav, "start": st["start"], "pnl": nav - st["start"],
+                           "return": nav / st["start"] - 1, "drawdown": 1 - nav / peak if peak > 0 else 0.0,
+                           "gross_leverage": st["leverage"] if o else 0.0, "fills": len(a),
+                           "tripled": sum(x["outcome"] == "tripled" for x in a),
+                           "wiped": sum(x["outcome"] == "wiped" for x in a), "as_of": NOW}],
+           "Gold 100x experiment, state/gold_experiment.json: a fresh $100 stake each day; bankroll = $100 + every attempt's P/L; fills = attempts closed.")
+    _write("fx_positions", ([{"pair": "XAU_USD (GC=F)", "side": "long" if o["side"] > 0 else "short",
+                              "units": round(o["ounces"], 4), "notional_usd": o["ounces"] * px,
+                              "weight": o["side"] * o["ounces"] * px / max(o["stake"] + open_pnl, 1e-9),
+                              "unrealised_usd": open_pnl}] if o else []),
+           "Open gold attempt; units = ounces; weight = leverage on the current stake value.")
+    _write("fx_nav", [{"date": d if d != "start" else (a[0]["opened"][:10] if a else NOW[:10]), "nav": v}
+                      for d, v in by_day.items()],
+           "Gold experiment bankroll after each closed attempt, plus now.")
 
 
 def main():

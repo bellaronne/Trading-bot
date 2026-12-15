@@ -33,7 +33,8 @@
       "max_pair": 1.0,
       "band": 0.25
     },
-    "start_cash": 100.0
+    "start_cash": 100.0,
+    "note": "Retired 2026-12-15 (owner: only gold). Account archived in state/."
   },
   "overnight": {
     "symbols": [
@@ -48,5 +49,14 @@
     "reserve": 101357.0,
     "since": "2026-12-14T14:30:00",
     "note": "The bot trades only `budget` dollars of the Alpaca account; the reserve (account equity - budget, measured right after the large book was closed) is never traded."
+  },
+  "gold": {
+    "stake": 100.0,
+    "leverage": 100.0,
+    "take_profit": 3.0,
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "sma": 50,
+    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15); replaces the forex sleeve. Lottery odds: ~5% of days triple, ~23% wipe the stake."
   }
 }

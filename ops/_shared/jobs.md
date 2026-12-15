@@ -5,7 +5,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Job | When | Runs | Session |
 |---|---|---|---|
 | ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
-| Forex cycle | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
+| Forex cycle (now the gold experiment) | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
 
@@ -22,16 +22,17 @@ Send one push notification only when something needs attention:
 - a cycle errored or didn't run;
 - orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
-- the forex cycle did not run today (no `fx` commit);
+- the gold cycle did not run today (no `gold:` commit), or an attempt tripled or was wiped (say which);
 - a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
 
 ## Forex cycle, step by step
+The forex sleeve was retired on 2026-12-15 (owner: only gold). This job now runs the **gold 100x experiment** (`tradingbot/gold_x.py`, state in `state/gold_experiment.json`).
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
-2. If `git log -1 --format=%s -- state/fx_paper_account.json` already says `fx: daily cycle <today's New York date>`, stop: never run two cycles in one day.
-3. Run `python3 -m tradingbot fx-paper` exactly once, then `python3 -m tradingbot fx-report`.
-4. Commit only `state/fx_paper_account.json` as `fx: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+2. If `git log -1 --format=%s -- state/gold_experiment.json` already says `gold: daily cycle <today's New York date>`, stop: never run two cycles in one day.
+3. Run `python3 -m tradingbot gold-paper` exactly once, then `python3 -m tradingbot gold-report`. Each cycle settles yesterday's attempt (tripled, wiped or closed at the market) and opens today's.
+4. Commit only `state/gold_experiment.json` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Daily health check, step by step

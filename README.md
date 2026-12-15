@@ -9,7 +9,7 @@ A long-only paper-trading bot for ETFs and stocks, with [ruflo](https://github.c
 Two sleeves run side by side:
 
 1. **Long-term ETF sleeve (Alpaca paper):** trend strategy on ETFs, checked hourly during US market hours. Trades a $100 book (`capital` in `tradingbot.json`, fractional shares).
-2. **Daily forex sleeve (self-hosted paper account, $100 since 2026-12-12):** `python -m tradingbot fx-paper`, long/short on 7 USD majors, once a day at 16:50 New York time. Fills at live Yahoo quotes plus a 1.5 bp spread; account state lives in `state/fx_paper_account.json`, committed by the daily run. Settings under `fx` in `tradingbot.json`; `fx-backtest` compares FX strategies, `fx-report` shows the account. (`--broker oanda` exists for an OANDA practice account where available.)
+2. **Gold 100x experiment (replaced the forex sleeve on 2026-12-15; `gold-paper` / `gold-report`).** The old daily forex sleeve, $100 from 2026-12-12 to 2026-12-15: `python -m tradingbot fx-paper`, long/short on 7 USD majors, once a day at 16:50 New York time. Fills at live Yahoo quotes plus a 1.5 bp spread; account state lives in `state/fx_paper_account.json`, committed by the daily run. Settings under `fx` in `tradingbot.json`; `fx-backtest` compares FX strategies, `fx-report` shows the account. (`--broker oanda` exists for an OANDA practice account where available.)
 
 - **Alpaca paper account** traded by an hourly scheduled task (weekdays 9:35–15:35 New York time). Each run starts a fresh cloud session on the `Trading-bot` environment, which holds `ALPACA_API_KEY` / `ALPACA_SECRET_KEY`, and runs `python -m tradingbot paper --broker alpaca`.
 - **`tradingbot.json`** holds the strategy, symbols and risk settings. The scheduled task reads it, so committing a change here changes what trades next hour.
@@ -49,6 +49,10 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-15 · v0.17 · gold 100x experiment replaces forex (owner request: "flip $100 to $300 in a day, only gold").** The forex sleeve is closed (final $99.56, archived in `state/`). The daily 16:50 job now runs `gold-paper` (`tradingbot/gold_x.py`).
+  - **Each day:** stake a fresh $100 on gold (GC=F) at 100x. Go long when gold is above its 50-day average and short below. Take profit when the stake triples (gold +2%), wiped out at gold -1%, otherwise close at the next cycle. Take profit and stop are checked on hourly bars, and the stop is assumed first when one hour touches both. Costs: 2 bp per side and 2.5%/yr financing on the notional.
+  - **20-year backtest (5,031 days):** tripled on 5.2% of days, wiped on 22.7%, average result $97.74 per $100 attempt. Always-long, always-short and yesterday's-direction rules were all worse ($93-98).
+  - **There is no edge here.** It loses about 2% per attempt on average, and a wipe-out is about 4x likelier than a triple. Sim only.
 - **2026-12-15 · v0.16.2.** Alpaca posted a $2.08 SEC (REG) fee overnight on Monday's $100,840 sale of the old book, after the reserve was pinned, so it hit the $100 book. The reserve is now $101,357.00 (the fee moved to the reserve), and the book's equity is correct again. **Watch:** fees on sales are rounded up to the cent, and the overnight sleeve sells about $15 a day, so fees could cost the $100 book a few % a year. This will be measured in the weekly review.
 - **2026-12-14 · v0.16.1.** ETF switch-over: the 09:35 run closed the old book (UUP 30.26, TLT 81.95, SMH ~430, QQQ ~646). QQQ and SMH fills took longer than the 60-second wait, so that run stopped with an error before buying. A slow close now skips the run cleanly. The account was flat at $101,459.08, so the reserve is pinned at $101,359.08 (since 14:30 UTC), and the next run buys the $100 book.
 - **2026-12-12 · v0.16 · $100 books (owner request).** Each sleeve now trades $100, with the same strategies and the same percentage sizing, so returns in % should match the larger book.
