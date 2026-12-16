@@ -125,3 +125,38 @@ def run_live(cfg: dict | None = None) -> dict:
     out = cycle(st, daily, hourly, latest_price(SYMBOL))
     save(st)
     return out
+
+
+def backtest(df: pd.DataFrame, lev: float = 100.0, take_profit: float = 3.0, spread_bps: float = 2.0,
+             financing: float = 0.025, sma: int = 50) -> list[dict]:
+    """Daily attempts on OHLC bars (entry at the open, out at the close), for
+    the live rule and simple alternatives. The stop is assumed to come first
+    when a day's range touches both. Returns one row per rule."""
+    import numpy as np
+    df = df.dropna()
+    df = df[df["open"] > 0]
+    o, h, l, c = df["open"], df["high"], df["low"], df["close"]
+    rules = {"Trend: above/below 50-day average (live)": np.sign(c - c.rolling(sma).mean()).shift(1),
+             "Always long": pd.Series(1.0, index=df.index),
+             "Always short": pd.Series(-1.0, index=df.index),
+             "Same direction as yesterday": np.sign(c - o).shift(1)}
+    cost = lev * spread_bps * 2 / 10_000 + lev * financing / 365
+    rows = []
+    for name, s in rules.items():
+        res = []
+        for d, oo, hh, ll, cc in zip(s.fillna(0).to_numpy(), o, h, l, c):
+            if d == 0:
+                continue
+            fav, adv = ((hh / oo - 1), (1 - ll / oo)) if d > 0 else ((1 - ll / oo), (hh / oo - 1))
+            if adv >= 1 / lev:
+                m = 0.0
+            elif fav >= (take_profit - 1) / lev:
+                m = take_profit
+            else:
+                m = max(0.0, 1 + lev * d * (cc / oo - 1))
+            res.append(max(0.0, m - cost) if m > 0 else 0.0)
+        r = np.array(res)
+        rows.append({"rule": name, "live": "(live)" in name, "attempts": len(r),
+                     "tripled": float(np.mean(r >= take_profit - 0.1)), "wiped": float(np.mean(r == 0)),
+                     "avg_result": float(r.mean() * 100), "from": str(df.index[0].date()), "to": str(df.index[-1].date())})
+    return rows

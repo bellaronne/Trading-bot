@@ -15,7 +15,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
   1. Upload each `dashboard/*.json` file with `upload_asset`.
   2. Read `datasets/<id>` with `db_get` to get its version.
   3. Merge the new `source.url` and `updated.at`, passing that version as `ifVersion`.
-- **Dataset ids:** account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog, fx_account, fx_positions, fx_nav.
+- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
 
 ## Alert rule
 Send one push notification only when something needs attention:

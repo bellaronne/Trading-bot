@@ -59,10 +59,13 @@ def export_alpaca():
                           "unrealized_pl": float(p["unrealized_pl"])}
                          for p in br._get("/v2/positions")],
            "Alpaca paper account, /v2/positions.")
+    since = cap.get("since") or BOT_START
     _write("orders", [{"submitted_at": o["submitted_at"], "symbol": o["symbol"], "side": o["side"],
                        "qty": float(o["qty"] or 0), "filled_avg_price": float(o["filled_avg_price"] or 0),
-                       "status": o["status"]} for o in br.recent_orders(50)],
-           "Alpaca paper account, last 50 orders, /v2/orders?status=all.")
+                       "value": float(o["qty"] or 0) * float(o["filled_avg_price"] or 0),
+                       "status": o["status"]} for o in br.recent_orders(100) if o["submitted_at"] >= since and o["status"] == "filled"
+                      and float(o["qty"] or 0) * float(o["filled_avg_price"] or 0) <= 2 * float(cap.get("budget") or 1e12)][:50],
+           "Alpaca paper account, filled orders of the $100 book (since capital.since, leaving out the close-out of the old $101k book), /v2/orders?status=all; value = qty x fill price.")
 
 
 def export_backtests(range_: str = "20y"):
@@ -104,37 +107,44 @@ def export_changelog():
     _write("changelog", rows, "Changelog section of README.md.")
 
 
-def export_fx():
-    """The forex panels now show the gold 100x experiment (owner request 2026-12-15)."""
-    from .data import latest_price
-    from .gold_x import SYMBOL, load, stake_multiple
+def export_gold():
+    """The gold 100x experiment (owner request 2026-12-15)."""
+    from .data import fetch_bars, latest_price
+    from .gold_x import SYMBOL, backtest, load, stake_multiple
     st = load()
     px = latest_price(SYMBOL)
     o = st["open"]
-    open_pnl = (stake_multiple(o["side"], o["entry"], px, st["leverage"]) - 1) * o["stake"] if o else 0.0
-    nav = st["bankroll"] + open_pnl
-    by_day = {"start": st["start"]}
-    run = st["start"]
-    for a in st["attempts"]:
-        run += a["pnl"]
-        by_day[a["closed"][:10]] = round(run, 2)
-    by_day[NOW[:10]] = round(nav, 2)
-    peak = max(list(by_day.values()) + [nav])
+    lev, tpm = st["leverage"], st["take_profit"]
+    open_value = stake_multiple(o["side"], o["entry"], px, lev) * o["stake"] if o else None
     a = st["attempts"]
-    _write("fx_account", [{"nav": nav, "start": st["start"], "pnl": nav - st["start"],
-                           "return": nav / st["start"] - 1, "drawdown": 1 - nav / peak if peak > 0 else 0.0,
-                           "gross_leverage": st["leverage"] if o else 0.0, "fills": len(a),
-                           "tripled": sum(x["outcome"] == "tripled" for x in a),
-                           "wiped": sum(x["outcome"] == "wiped" for x in a), "as_of": NOW}],
-           "Gold 100x experiment, state/gold_experiment.json: a fresh $100 stake each day; bankroll = $100 + every attempt's P/L; fills = attempts closed.")
-    _write("fx_positions", ([{"pair": "XAU_USD (GC=F)", "side": "long" if o["side"] > 0 else "short",
-                              "units": round(o["ounces"], 4), "notional_usd": o["ounces"] * px,
-                              "weight": o["side"] * o["ounces"] * px / max(o["stake"] + open_pnl, 1e-9),
-                              "unrealised_usd": open_pnl}] if o else []),
-           "Open gold attempt; units = ounces; weight = leverage on the current stake value.")
-    _write("fx_nav", [{"date": d if d != "start" else (a[0]["opened"][:10] if a else NOW[:10]), "nav": v}
-                      for d, v in by_day.items()],
-           "Gold experiment bankroll after each closed attempt, plus now.")
+    nav = st["bankroll"] + ((open_value - o["stake"]) if o else 0.0)
+    _write("gold_summary", [{
+        "bankroll": st["bankroll"], "bankroll_now": nav, "start": st["start"], "pnl": st["bankroll"] - st["start"],
+        "attempts": len(a), "tripled": sum(x["outcome"] == "tripled" for x in a),
+        "wiped": sum(x["outcome"] == "wiped" for x in a), "closed_at_time": sum(x["outcome"] == "time" for x in a),
+        "open_side": ("long" if o["side"] > 0 else "short") if o else None,
+        "open_entry": o["entry"] if o else None,
+        "open_take_profit": o["entry"] * (1 + o["side"] * (tpm - 1) / lev) if o else None,
+        "open_stop": o["entry"] * (1 - o["side"] / lev) if o else None,
+        "open_value_now": open_value, "gold_price": px, "leverage": lev, "as_of": NOW}],
+        "state/gold_experiment.json plus the latest GC=F price from Yahoo. bankroll = $100 + the P/L of every closed attempt; bankroll_now adds the open attempt marked at the latest price.")
+    rows = [{"opened": x["opened"], "closed": x["closed"], "side": x["side"], "entry": x["entry"], "exit": x["exit"],
+             "outcome": x["outcome"], "stake": x["stake"], "value": x["value"], "pnl": x["pnl"]} for x in a]
+    if o:
+        rows.append({"opened": o["time"], "closed": None, "side": "long" if o["side"] > 0 else "short",
+                     "entry": round(o["entry"], 2), "exit": None, "outcome": "open", "stake": o["stake"],
+                     "value": round(open_value, 2), "pnl": round(open_value - o["stake"], 2)})
+    _write("gold_attempts", rows, "Every gold attempt from state/gold_experiment.json; the open one is valued at the latest price.")
+    pts, run = [{"date": (a[0]["opened"] if a else (o["time"] if o else NOW))[:10], "bankroll": st["start"]}], st["start"]
+    for x in a:
+        run += x["pnl"]
+        pts.append({"date": x["closed"][:10], "bankroll": round(run, 2)})
+    if pts[-1]["date"] != NOW[:10]:
+        pts.append({"date": NOW[:10], "bankroll": round(nav, 2)})
+    _write("gold_bankroll", pts, "Bankroll after each closed attempt (last value per day), plus now with the open attempt marked to market.")
+    df = fetch_bars(SYMBOL, range_="20y", interval="1d")
+    _write("gold_backtest", backtest(df, lev, tpm, st["spread_bps"], st["financing"], int(st["sma"])),
+           "gold_x.backtest on 20 years of GC=F daily bars: entry at the open, out at the close, stop assumed first when a day touches both; avg_result = average end value of a $100 stake after costs.")
 
 
 def main():
@@ -142,7 +152,7 @@ def main():
     export_changelog()
     export_backtests()
     export_alpaca()
-    export_fx()
+    export_gold()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 
