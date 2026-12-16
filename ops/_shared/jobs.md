@@ -5,7 +5,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Job | When | Runs | Session |
 |---|---|---|---|
 | ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
-| Forex cycle (now the gold experiment) | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
+| Forex cycle (now both gold bots) | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
 
@@ -15,7 +15,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
   1. Upload each `dashboard/*.json` file with `upload_asset`.
   2. Read `datasets/<id>` with `db_get` to get its version.
   3. Merge the new `source.url` and `updated.at`, passing that version as `ifVersion`.
-- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
+- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), corrector_summary, corrector_trades, corrector_equity (the gold corrector bot), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
 
 ## Alert rule
 Send one push notification only when something needs attention:
@@ -23,6 +23,7 @@ Send one push notification only when something needs attention:
 - orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
 - the gold cycle did not run today (no `gold:` commit), or an attempt tripled or was wiped (say which);
+- the corrector bot is 25% or more below $100, or it stopped (wiped);
 - a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
@@ -32,12 +33,13 @@ The forex sleeve was retired on 2026-12-15 (owner: only gold). This job now runs
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. If `git log -1 --format=%s -- state/gold_experiment.json` already says `gold: daily cycle <today's New York date>`, stop: never run two cycles in one day.
 3. Run `python3 -m tradingbot gold-paper` exactly once, then `python3 -m tradingbot gold-report`. Each cycle settles yesterday's attempt (tripled, wiped or closed at the market) and opens today's.
-4. Commit only `state/gold_experiment.json` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+3b. Run `python3 -m tradingbot corrector-paper`, then `python3 -m tradingbot corrector-report`. It replays every hourly bar completed since its last run, so running it twice is harmless.
+4. Commit only `state/gold_experiment.json` and `state/gold_corrector.json` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Daily health check, step by step
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
 2. Refresh the dashboard, as in Dashboard above. Then check the artifact's `data/users/u_XINEgwNFNH1rdb35DhgPcA/runs` for faults.
-3. Run `python3 -m tradingbot report` and `python3 -m tradingbot fx-report`.
+3. Run `python3 -m tradingbot report`, `python3 -m tradingbot gold-report` and `python3 -m tradingbot corrector-report`.
 4. Fix clear bugs yourself: tests must pass, follow the Git section of [rules](rules.md), and add a Changelog note.
 5. Apply the alert rule. End with a two-line summary covering both sleeves.

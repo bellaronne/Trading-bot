@@ -1,0 +1,18 @@
+{
+  "start": 100.0,
+  "leverage": 3.0,
+  "fast": 6,
+  "slow": 15,
+  "spread_bps": 2.0,
+  "financing": 0.025,
+  "cash": 99.94,
+  "pos": {
+    "side": -1,
+    "entry": 3676.5,
+    "time": "2026-12-16T21:00:00+00:00",
+    "notional": 300.0
+  },
+  "last_bar": "2026-12-16T21:00:00+00:00",
+  "trades": [],
+  "stopped": false
+}

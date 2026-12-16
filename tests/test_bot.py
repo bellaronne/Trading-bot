@@ -432,3 +432,36 @@ def test_gold_experiment_time_exit_with_costs():
                        datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
     # short 0.1% in favour at 100x = +10%; minus 1 day of 2.5%/yr financing on 100x notional
     assert out["closed"]["outcome"] == "time" and abs(out["closed"]["value"] - 100 * (1.1 - 100 * 0.025 / 365)) < 0.02
+
+
+def _hourly(closes, start="2026-12-01 00:00", spread=0.5):
+    idx = pd.date_range(start, periods=len(closes), freq="h", tz="UTC")
+    c = pd.Series(closes, index=idx, dtype=float)
+    return pd.DataFrame({"open": c, "high": c + spread, "low": c - spread, "close": c, "volume": 1.0})
+
+
+def test_gold_corrector_reverses_on_cross_and_skips_forming_bar():
+    from tradingbot import gold_corrector as g
+    closes = [100.0] * 20 + [101, 102, 103, 104, 105] + [104, 102, 100, 98, 96, 94]
+    h = _hourly(closes)
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st["last_bar"] = h.index[19].isoformat()
+    now = h.index[-1] + pd.Timedelta(minutes=30)                # last bar still forming
+    out = g.step(st, h, now.to_pydatetime())
+    assert out["bars"] == len(closes) - 21
+    assert st["last_bar"] == h.index[-2].isoformat()
+    assert [x["side"] for x in out["opened"]] == ["long", "short"]
+    t = st["trades"][0]
+    assert t["side"] == "long" and t["reason"] == "reverse"
+    assert abs(t["pnl"] - 300 * (t["exit"] / t["entry"] - 1)) < 0.05   # 3x of $100
+    assert st["pos"]["side"] == -1
+    assert g.step(st, h, now.to_pydatetime())["bars"] == 0         # replay is idempotent
+
+
+def test_gold_corrector_wipe_stops_the_bot():
+    from tradingbot import gold_corrector as g
+    h = _hourly([100.0] * 20 + [101, 102, 103, 60, 61], spread=0.1)
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st["last_bar"] = h.index[19].isoformat()
+    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=2)).to_pydatetime())
+    assert st["stopped"] and st["cash"] == 0 and st["trades"][-1]["reason"] == "wiped"

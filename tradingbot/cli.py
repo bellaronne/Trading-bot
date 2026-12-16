@@ -62,6 +62,8 @@ def main(argv=None):
     sub.add_parser("fx-report", help="show the forex paper account")
     sub.add_parser("gold-paper", help="run one daily cycle of the gold 100x experiment (sim)")
     sub.add_parser("gold-report", help="show the gold 100x experiment")
+    sub.add_parser("corrector-paper", help="replay new hourly bars for the gold corrector bot (sim)")
+    sub.add_parser("corrector-report", help="show the gold corrector bot")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
     fr.add_argument("--cash", type=float, required=True)
 
@@ -179,6 +181,13 @@ def main(argv=None):
     elif a.cmd == "gold-report":
         from .data import latest_price
         from .gold_x import SYMBOL, load, summary
+        print(json.dumps(summary(load(), latest_price(SYMBOL)), indent=2, default=str))
+    elif a.cmd == "corrector-paper":
+        from .gold_corrector import run_live as run_corrector
+        print(json.dumps(run_corrector(cfg.get("gold_corrector")), indent=2, default=str))
+    elif a.cmd == "corrector-report":
+        from .data import latest_price
+        from .gold_corrector import SYMBOL, load, summary
         print(json.dumps(summary(load(), latest_price(SYMBOL)), indent=2, default=str))
     elif a.cmd == "fx-reset":
         from .fx import SimFxBroker

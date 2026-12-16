@@ -147,12 +147,44 @@ def export_gold():
            "gold_x.backtest on 20 years of GC=F daily bars: entry at the open, out at the close, stop assumed first when a day touches both; avg_result = average end value of a $100 stake after costs.")
 
 
+def export_corrector():
+    """The gold corrector bot (owner request 2026-12-16), plus both gold bots together."""
+    from .data import latest_price
+    from .gold_corrector import SYMBOL, equity, load
+    from .gold_x import load as load_x, stake_multiple
+    st, gx = load(), load_x()
+    px = latest_price(SYMBOL)
+    eq, t, p = equity(st, px), st["trades"], st["pos"]
+    o = gx["open"]
+    x_now = gx["bankroll"] + ((stake_multiple(o["side"], o["entry"], px, gx["leverage"]) - 1) * o["stake"] if o else 0.0)
+    _write("corrector_summary", [{
+        "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
+        "wins": sum(x["pnl"] > 0 for x in t), "losses": sum(x["pnl"] <= 0 for x in t),
+        "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
+        "since": p["time"] if p else None, "leverage": st["leverage"], "stopped": st["stopped"],
+        "gold_price": px, "x_bankroll_now": x_now, "combined": eq + x_now,
+        "combined_start": st["start"] + gx["start"], "as_of": NOW}],
+        "state/gold_corrector.json and state/gold_experiment.json with the latest GC=F price. combined = corrector equity + the 100x bot's bankroll_now.")
+    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")}
+                                for x in t[-60:]],
+           "The corrector bot's last 60 closed trades from state/gold_corrector.json (a reversal closes one trade and opens the next).")
+    pts = {}
+    first = t[0]["opened"] if t else (p["time"] if p else NOW)
+    pts[first[:10]] = st["start"]
+    for x in t:
+        pts[x["closed"][:10]] = x["equity_after"]
+    pts[NOW[:10]] = eq
+    _write("corrector_equity", [{"date": d, "equity": v} for d, v in sorted(pts.items())],
+           "Corrector equity at the last closed trade of each day, plus now with the open position marked to market.")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     export_changelog()
     export_backtests()
     export_alpaca()
     export_gold()
+    export_corrector()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 
