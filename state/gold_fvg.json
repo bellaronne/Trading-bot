@@ -4,7 +4,7 @@
   "max_leverage": 5.0,
   "rr": 2.0,
   "min_gap_atr": 0.5,
-  "wait_fvg": 60,
+  "wait_fvg": 120,
   "wait_fill": 30,
   "max_bars": 240,
   "session": [
@@ -16,7 +16,7 @@
   "cash": 100.0,
   "setup": null,
   "pos": null,
-  "last_bar": "2026-12-17T18:24:00+00:00",
+  "last_bar": "2026-12-17T21:40:00+00:00",
   "trades": [],
   "stopped": false,
   "timeframe": "15m+1m",
@@ -31,5 +31,12 @@
       8,
       10
     ]
-  ]
+  ],
+  "trail_activate_r": null,
+  "trail_distance_r": null,
+  "stop_buffer": 1.0,
+  "entry_frac": 0.0,
+  "bias": "sma3",
+  "levels": null,
+  "max_trades_day": 2
 }
