@@ -649,3 +649,11 @@ def test_exposure_snapshot_and_corrector_alignment():
     assert rows[-1]["together"] == "against each other" and abs(rows[-1]["gold_usd"] - 110.0) < 1e-9
     a = exposure.corrector_vs_x(gx, corr)
     assert a["opposite"] == 1 and a["same"] == 1 and a["pnl_opposite"] == 1.0 and a["pnl_same"] == -2.0
+
+
+def test_backtest_stats_curve_and_drop():
+    from tradingbot.backtests import _stats
+    row, curve = _stats("b", "v", [10.0, -30.0, 5.0], ["2026-01-02", "2026-01-02", "2026-01-05"], 100.0, "")
+    assert row["trades"] == 3 and row["won"] == 2 and row["end"] == 85.0 and row["max_drawdown"] == -30.0
+    assert [c["date"] for c in curve] == ["2026-01-01", "2026-01-02", "2026-01-05"]   # one point a day
+    assert curve[1]["value"] == 80.0 and curve[0]["value"] == 100.0

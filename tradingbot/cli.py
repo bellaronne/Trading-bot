@@ -66,6 +66,7 @@ def main(argv=None):
     sub.add_parser("corrector-report", help="show the gold corrector bot")
     sub.add_parser("archive", help="save the 1-minute and 15-minute gold bars Yahoo serves now into state/archive")
     sub.add_parser("scorecard", help="live gold bot results vs their tests")
+    sub.add_parser("backtests", help="replay the gold bots' live code on past prices for the dashboard's Backtests page")
     sub.add_parser("fvg-paper", help="replay new hourly bars for the gold sweep + FVG bot (sim)")
     sub.add_parser("fvg-report", help="show the gold sweep + FVG bot")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
@@ -198,6 +199,10 @@ def main(argv=None):
     elif a.cmd == "archive":
         from .archive import run as run_archive
         print(json.dumps(run_archive(), indent=2))
+    elif a.cmd == "backtests":
+        from .backtests import run as run_bt
+        for r in run_bt():
+            print(json.dumps({k: v for k, v in r.items() if k != "note"}, default=float))
     elif a.cmd == "scorecard":
         from .gold_corrector import load as load_c
         from .gold_fvg import load as load_f

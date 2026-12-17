@@ -20,7 +20,7 @@ Do NOT load: backtest code, old stage outputs, the whole `tradingbot/` package (
    - corrector: weekend (PAX Gold) trades separately (count, won, P/L), and how often it was opposite the 100x bot (exposure total row; 45% expected);
    - trades on release days (the `release` field in `dashboard/*_trades.json` / `gold_attempts.json`) vs other days;
    - sweep + FVG: whether the daily runs replayed every 1-minute bar (no gap over 6 days).
-6. Archive: count the 1-minute and 15-minute bars in `state/archive/` and the date range covered.
+6. Archive: count the 1-minute and 15-minute bars in `state/archive/` and the date range covered. Then run `python3 -m tradingbot backtests` and upload `dashboard/bt_summary.json` and `dashboard/bt_curves.json` to the dashboard (the Backtests page); note any bot whose backtest changed a lot from last week.
 7. Fix each bug you find, with a test.
 
 ## Outputs
