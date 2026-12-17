@@ -66,12 +66,15 @@
     "slow": 15,
     "spread_bps": 2.0,
     "financing": 0.025,
-    "note": "Gold corrector bot in the sim (owner requests 2026-12-16/17): one trade a day at 07:00 UTC in the 6/15-hour EMA direction, take profit 2x / stop 3x the average hourly range, else out after 22 bars, 3x. 2.4y hourly test: 62% of trades won, $100 -> ~$250, worst fall -42%.",
+    "note": "Gold corrector bot in the sim (owner requests 2026-12-16/17): one trade a day at 07:00 UTC in the 6/15-hour EMA direction, take profit 2x / stop 3x the average hourly range, else out after 22 bars, 3x. 2.4y hourly test: 62% of trades won, $100 -> ~$250, worst fall -42%. Weekends (owner request 2026-12-17): trades PAX Gold (PAXG-USD) from Friday 17:00 to Sunday 18:00 New York at 5 bp a fill; in a 2-year test the weekend trades won 45% and cut $164 to $86. Set weekend to false to stop.",
     "entry_hour_utc": 7,
     "tp_atr": 2.0,
     "sl_atr": 3.0,
     "max_bars": 22,
-    "atr_bars": 24
+    "atr_bars": 24,
+    "weekend": true,
+    "weekend_symbol": "PAXG-USD",
+    "weekend_spread_bps": 5.0
   },
   "gold_fvg": {
     "start": 100.0,

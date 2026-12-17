@@ -190,7 +190,9 @@ def main(argv=None):
     elif a.cmd == "corrector-report":
         from .data import latest_price
         from .gold_corrector import SYMBOL, load, summary
-        print(json.dumps(summary(load(), latest_price(SYMBOL)), indent=2, default=str))
+        cst = load(cfg=cfg.get("gold_corrector"))
+        wpx = latest_price(cst["weekend_symbol"]) if cst.get("weekend") else None
+        print(json.dumps(summary(cst, latest_price(SYMBOL), wpx), indent=2, default=str))
     elif a.cmd == "fvg-paper":
         from .gold_fvg import run_live as run_fvg
         print(json.dumps(run_fvg(cfg.get("gold_fvg")), indent=2, default=str))

@@ -155,7 +155,9 @@ def export_corrector():
     from .gold_x import load as load_x, stake_multiple
     st, gx, fv = load(), load_x(), load_fvg()
     px = latest_price(SYMBOL)
-    eq, t, p = equity(st, px), st["trades"], st["pos"]
+    wpx = latest_price(st.get("weekend_symbol", "PAXG-USD")) if st.get("weekend") else None
+    eq, t, p = equity(st, px, wpx), st["trades"], st["pos"]
+    wk = [x for x in t if x.get("market", "GC=F") != "GC=F"]
     o = gx["open"]
     x_now = gx["bankroll"] + ((stake_multiple(o["side"], o["entry"], px, gx["leverage"]) - 1) * o["stake"] if o else 0.0)
     _write("corrector_summary", [{
@@ -165,10 +167,13 @@ def export_corrector():
         "since": p["time"] if p else None, "take_profit": p.get("take_profit") if p else None,
         "stop": p.get("stop") if p else None, "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
         "leverage": st["leverage"], "stopped": st["stopped"],
+        "market": p.get("inst", "GC=F") if p else None, "weekend_on": bool(st.get("weekend")),
+        "weekend_trades": len(wk), "weekend_wins": sum(x["pnl"] > 0 for x in wk),
+        "weekend_pnl": sum(x["pnl"] for x in wk),
         "gold_price": px, "x_bankroll_now": x_now, "fvg_equity": fvg_equity(fv, px),
         "combined": eq + x_now + fvg_equity(fv, px), "combined_start": st["start"] + gx["start"] + fv["start"], "as_of": NOW}],
         "state/gold_corrector.json, state/gold_experiment.json and state/gold_fvg.json with the latest GC=F price. combined = the three gold bots: corrector equity + the 100x bot's bankroll_now + the sweep + FVG bot's equity.")
-    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")}
+    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")} | {"market": x.get("market", "GC=F")}
                                 for x in t[-60:]],
            "The corrector bot's last 60 closed trades from state/gold_corrector.json (a reversal closes one trade and opens the next).")
     pts = {}

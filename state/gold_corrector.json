@@ -5,9 +5,20 @@
   "slow": 15,
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 99.6661,
-  "pos": null,
-  "last_bar": "2026-12-16T23:00:00+00:00",
+  "cash": 99.6063,
+  "pos": {
+    "side": 1,
+    "entry": 3699.60009765625,
+    "time": "2026-12-17T07:00:00+00:00",
+    "notional": 298.9983,
+    "bars": 10,
+    "inst": "GC=F",
+    "bps": 2.0,
+    "last_px": 3728.199951171875,
+    "take_profit": 3731.0417073567705,
+    "stop": 3652.4376831054688
+  },
+  "last_bar": "2026-12-17T17:00:00+00:00",
   "trades": [
     {
       "opened": "2026-12-16T21:00:00+00:00",
@@ -26,5 +37,8 @@
   "tp_atr": 2.0,
   "sl_atr": 3.0,
   "max_bars": 22,
-  "atr_bars": 24
+  "atr_bars": 24,
+  "weekend": true,
+  "weekend_symbol": "PAXG-USD",
+  "weekend_spread_bps": 5.0
 }

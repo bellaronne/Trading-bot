@@ -535,3 +535,27 @@ def test_gold_experiment_runs_once_per_new_york_weekday():
     assert gold_x.due(st, datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)) is not None   # still Thu in NY
     assert gold_x.due(st, datetime(2026, 12, 18, 21, 50, tzinfo=timezone.utc)) is None     # Friday
     assert "weekend" in gold_x.due(st, datetime(2026, 12, 19, 21, 50, tzinfo=timezone.utc))
+
+
+def test_gold_corrector_weekend_trades_weekend_symbol_and_closes_at_the_edges():
+    from tradingbot import gold_corrector as g
+    # Thu 2026-12-17 00:00 UTC to Mon 2026-12-21 12:00 UTC, steady rise in both markets
+    idx = pd.date_range("2026-12-15 00:00", "2026-12-21 12:00", freq="h", tz="UTC")
+    base = pd.Series(np.linspace(100, 110, len(idx)), index=idx)
+    def frame(px, spread):
+        return pd.DataFrame({"open": px, "high": px + spread, "low": px - spread, "close": px, "volume": 1.0})
+    gc = frame(base, 0.5)
+    gc = gc[~gc.index.map(g.in_weekend).to_numpy(dtype=bool)]           # futures shut at the weekend
+    pax = frame(base - 0.3, 0.05)                                        # token trades 24/7
+    st = g.new_state({"weekend": True, "spread_bps": 0.0, "weekend_spread_bps": 0.0, "financing": 0.0,
+                      "atr_bars": 3, "tp_atr": 50.0, "sl_atr": 50.0, "max_bars": 22})
+    st["last_bar"] = "2026-12-18T06:00:00+00:00"
+    out = g.step(st, gc, (idx[-1] + pd.Timedelta(hours=1)).to_pydatetime(), weekend=pax)
+    opened = [(o["time"][:13], o["market"]) for o in out["opened"]]
+    assert opened == [("2026-12-18T07", "GC=F"), ("2026-12-19T07", "PAXG-USD"),
+                      ("2026-12-20T07", "PAXG-USD"), ("2026-12-21T07", "GC=F")]
+    reasons = [(c["closed"][:13], c["reason"]) for c in out["closed"]]
+    assert reasons[0] == ("2026-12-18T21", "weekend close")              # Friday 16:00 New York bar
+    assert reasons[1] == ("2026-12-20T05", "time")                       # Saturday: 22 bars, before Sunday 07:00
+    assert ("2026-12-20T22", "weekend end") in reasons                   # Sunday 17:00 New York bar
+    assert all(c["market"] == "PAXG-USD" for c in out["closed"][1:3])
