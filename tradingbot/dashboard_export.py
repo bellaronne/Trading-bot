@@ -161,7 +161,9 @@ def export_corrector():
         "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
         "wins": sum(x["pnl"] > 0 for x in t), "losses": sum(x["pnl"] <= 0 for x in t),
         "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
-        "since": p["time"] if p else None, "leverage": st["leverage"], "stopped": st["stopped"],
+        "since": p["time"] if p else None, "take_profit": p.get("take_profit") if p else None,
+        "stop": p.get("stop") if p else None, "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
+        "leverage": st["leverage"], "stopped": st["stopped"],
         "gold_price": px, "x_bankroll_now": x_now, "combined": eq + x_now,
         "combined_start": st["start"] + gx["start"], "as_of": NOW}],
         "state/gold_corrector.json and state/gold_experiment.json with the latest GC=F price. combined = corrector equity + the 100x bot's bankroll_now.")

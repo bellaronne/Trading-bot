@@ -440,28 +440,56 @@ def _hourly(closes, start="2026-12-01 00:00", spread=0.5):
     return pd.DataFrame({"open": c, "high": c + spread, "low": c - spread, "close": c, "volume": 1.0})
 
 
-def test_gold_corrector_reverses_on_cross_and_skips_forming_bar():
+def _corr_hourly(closes, start="2026-12-01 00:00", spread=0.5, highs=None, lows=None):
+    h = _hourly(closes, start, spread)
+    for i, v in (highs or {}).items():
+        h.iloc[i, h.columns.get_loc("high")] = v
+    for i, v in (lows or {}).items():
+        h.iloc[i, h.columns.get_loc("low")] = v
+    return h
+
+
+def test_gold_corrector_one_trade_a_day_hits_target():
     from tradingbot import gold_corrector as g
-    closes = [100.0] * 20 + [101, 102, 103, 104, 105] + [104, 102, 100, 98, 96, 94]
-    h = _hourly(closes)
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
-    st["last_bar"] = h.index[19].isoformat()
-    now = h.index[-1] + pd.Timedelta(minutes=30)                # last bar still forming
-    out = g.step(st, h, now.to_pydatetime())
-    assert out["bars"] == len(closes) - 21
+    closes = [100.0 + 0.1 * i for i in range(40)]            # steady rise: EMA signal long
+    h = _corr_hourly(closes, start="2026-12-01 00:00")
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
+    st["last_bar"] = h.index[5].isoformat()
+    now = (h.index[-1] + pd.Timedelta(minutes=30)).to_pydatetime()   # last bar still forming
+    out = g.step(st, h, now)
     assert st["last_bar"] == h.index[-2].isoformat()
-    assert [x["side"] for x in out["opened"]] == ["long", "short"]
-    t = st["trades"][0]
-    assert t["side"] == "long" and t["reason"] == "reverse"
-    assert abs(t["pnl"] - 300 * (t["exit"] / t["entry"] - 1)) < 0.05   # 3x of $100
-    assert st["pos"]["side"] == -1
-    assert g.step(st, h, now.to_pydatetime())["bars"] == 0         # replay is idempotent
+    assert [o["time"][:13] for o in out["opened"]] == ["2026-12-01T07", "2026-12-02T07"]   # one a day, 07:00 UTC
+    o = out["opened"][0]
+    assert o["side"] == "long" and o["take_profit"] > o["price"] > o["stop"]
+    rng = 1.0 / 100.7                                               # (high-low)/close at 07:00
+    assert abs(o["take_profit"] - 100.7 * (1 + 2 * rng)) < 0.01
+    assert st["trades"][0]["reason"] == "target"                    # +2 ranges reached at ~102.7
+    assert abs(st["trades"][0]["pnl"] - 300 * 2 * rng) < 0.05
+    assert st["pos"]["side"] == 1 and g.step(st, h, now)["bars"] == 0   # day 2 still open; replay is idempotent
 
 
-def test_gold_corrector_wipe_stops_the_bot():
+def test_gold_corrector_stop_first_and_time_exit():
     from tradingbot import gold_corrector as g
-    h = _hourly([100.0] * 20 + [101, 102, 103, 60, 61], spread=0.1)
+    closes = [100.0 + 0.01 * i for i in range(8)] + [100.07] * 30
+    h = _corr_hourly(closes, spread=0.05, highs={8: 200.0}, lows={8: 99.0})
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
+    st["last_bar"] = h.index[2].isoformat()
+    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
+    assert st["trades"][0]["reason"] == "stop"                      # one bar touched both: stop first
+    h2 = _corr_hourly(closes, spread=0.05)
+    st2 = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
+    st2["last_bar"] = h2.index[2].isoformat()
+    g.step(st2, h2, (h2.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
+    assert st2["trades"][0]["reason"] == "time"
+    assert (pd.Timestamp(st2["trades"][0]["closed"]) - pd.Timestamp(st2["trades"][0]["opened"])) == pd.Timedelta(hours=22)
+
+
+def test_gold_corrector_closes_old_always_in_position():
+    from tradingbot import gold_corrector as g
+    h = _corr_hourly([100.0] * 30, start="2026-12-01 10:00")
     st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
-    st["last_bar"] = h.index[19].isoformat()
-    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=2)).to_pydatetime())
-    assert st["stopped"] and st["cash"] == 0 and st["trades"][-1]["reason"] == "wiped"
+    st["pos"] = {"side": -1, "entry": 101.0, "time": "2026-12-01T09:00:00+00:00", "notional": 300.0}
+    st["last_bar"] = "2026-12-01T09:00:00+00:00"
+    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
+    t = st["trades"][0]
+    assert t["reason"] == "rule change" and t["closed"].startswith("2026-12-01T10") and t["pnl"] > 0

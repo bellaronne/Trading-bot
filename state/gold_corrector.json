@@ -5,14 +5,26 @@
   "slow": 15,
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 99.94,
-  "pos": {
-    "side": -1,
-    "entry": 3676.5,
-    "time": "2026-12-16T21:00:00+00:00",
-    "notional": 300.0
-  },
-  "last_bar": "2026-12-16T21:00:00+00:00",
-  "trades": [],
-  "stopped": false
+  "cash": 99.6661,
+  "pos": null,
+  "last_bar": "2026-12-16T23:00:00+00:00",
+  "trades": [
+    {
+      "opened": "2026-12-16T21:00:00+00:00",
+      "closed": "2026-12-16T23:00:00+00:00",
+      "side": "short",
+      "entry": 3676.5,
+      "exit": 3679.1,
+      "notional": 300.0,
+      "pnl": -0.27,
+      "reason": "rule change",
+      "equity_after": 99.67
+    }
+  ],
+  "stopped": false,
+  "entry_hour_utc": 7,
+  "tp_atr": 2.0,
+  "sl_atr": 3.0,
+  "max_bars": 22,
+  "atr_bars": 24
 }
