@@ -14,16 +14,10 @@
   "spread_bps": 2.0,
   "financing": 0.025,
   "cash": 100.0,
-  "setup": {
-    "stage": "swept",
-    "side": 1,
-    "extreme": 3688.199951171875,
-    "level": "swing low",
-    "bars": 0,
-    "time": "2026-12-17T16:00:00+00:00"
-  },
+  "setup": null,
   "pos": null,
-  "last_bar": "2026-12-17T16:00:00+00:00",
+  "last_bar": "2026-12-17T17:34:00+00:00",
   "trades": [],
-  "stopped": false
+  "stopped": false,
+  "timeframe": "15m+1m"
 }

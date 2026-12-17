@@ -78,16 +78,16 @@
     "risk": 0.02,
     "max_leverage": 5.0,
     "rr": 2.0,
-    "min_gap_atr": 0.4,
-    "wait_fvg": 6,
-    "wait_fill": 12,
-    "max_bars": 48,
+    "min_gap_atr": 0.5,
+    "wait_fvg": 60,
+    "wait_fill": 30,
+    "max_bars": 240,
     "session": [
       7,
       16
     ],
     "spread_bps": 2.0,
     "financing": 0.025,
-    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner request 2026-12-17). Experiment: the 2.4y hourly replay lost money ($100 -> $82, 35% winners)."
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute layer for liquidity levels and sweeps, 1-minute layer for the FVG entry. Counts are minutes. Experiment: last 30 days 56 trades, 38% won, $100 -> $97; the hourly version lost over 2.4y."
   }
 }

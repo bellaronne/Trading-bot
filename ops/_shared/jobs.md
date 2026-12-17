@@ -34,7 +34,7 @@ The forex sleeve was retired on 2026-12-15 (owner: only gold). This job now runs
 2. If `git log -1 --format=%s -- state/gold_experiment.json` already says `gold: daily cycle <today's New York date>`, stop: never run two cycles in one day.
 3. Run `python3 -m tradingbot gold-paper` exactly once, then `python3 -m tradingbot gold-report`. Each cycle settles yesterday's attempt (tripled, wiped or closed at the market) and opens today's.
 3b. Run `python3 -m tradingbot corrector-paper`, then `python3 -m tradingbot corrector-report`. It replays every hourly bar completed since its last run (the day's one trade opens on the 07:00 UTC bar), so running it twice is harmless.
-3c. Run `python3 -m tradingbot fvg-paper`, then `python3 -m tradingbot fvg-report`. It replays hourly bars the same way.
+3c. Run `python3 -m tradingbot fvg-paper`, then `python3 -m tradingbot fvg-report`. It replays the 1-minute bars since its last run against 15-minute sweeps. Yahoo serves 7 days of 1-minute bars, so if it has not run for more than 6 days, alert the owner that bars were skipped.
 4. Commit only `state/gold_experiment.json`, `state/gold_corrector.json` and `state/gold_fvg.json` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 

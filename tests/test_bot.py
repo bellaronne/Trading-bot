@@ -495,24 +495,30 @@ def test_gold_corrector_closes_old_always_in_position():
     assert t["reason"] == "rule change" and t["closed"].startswith("2026-12-01T10") and t["pnl"] > 0
 
 
-def test_gold_fvg_sweep_gap_fill_and_target():
+def test_gold_fvg_15m_sweep_then_1m_gap_entry():
     from tradingbot import gold_fvg as g
-    pre = 30                                                    # flat history for levels and the range
-    n = pre + 40
-    idx = pd.date_range("2026-12-01 18:00", periods=n, freq="h", tz="UTC")
-    o = np.full(n, 100.0); hi = o + 0.5; lo = o - 0.5; cl = o.copy()
-    k = pre + 10                                                # 2026-12-03 10:00 UTC, inside the session
-    lo[k], cl[k], hi[k] = 99.0, 100.0, 100.4                    # sweeps the 99.5 lows, closes back above
-    hi[k + 1], cl[k + 1], lo[k + 1] = 101.5, 101.4, 100.2       # displacement up
-    hi[k + 2], cl[k + 2], lo[k + 2] = 102.5, 102.4, 101.2       # bullish gap: 100.4 -> 101.2
-    hi[k + 3], lo[k + 3], cl[k + 3] = 102.0, 101.1, 101.6       # fills the limit at the gap edge
-    for j in range(k + 4, n):
-        hi[j], lo[j], cl[j] = 108.0, 101.5, 107.0               # rally to the target
-    h = pd.DataFrame({"open": cl, "high": hi, "low": lo, "close": cl, "volume": 1.0}, index=idx)
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "min_gap_atr": 0.1})
-    st["last_bar"] = idx[k - 2].isoformat()
-    g.step(st, h, (idx[-1] + pd.Timedelta(hours=1)).to_pydatetime())
+    # 15-minute layer: flat at 100 since the day before, then the 10:00 UTC bar sweeps the lows
+    i15 = pd.date_range("2026-12-02 00:00", "2026-12-03 10:00", freq="15min", tz="UTC")
+    c15 = np.full(len(i15), 100.0)
+    m15 = pd.DataFrame({"open": c15, "high": c15 + 0.5, "low": c15 - 0.5, "close": c15, "volume": 1.0}, index=i15)
+    m15.iloc[-1, m15.columns.get_loc("low")] = 99.0           # 10:00-10:15 trades to 99.0, closes 100
+    # 1-minute layer: flat, then after 10:15 a bullish gap, a pullback fill and a rally
+    i1 = pd.date_range("2026-12-03 08:00", "2026-12-03 12:00", freq="1min", tz="UTC")
+    n = len(i1)
+    o = np.full(n, 100.0); hi = o + 0.05; lo = o - 0.05; cl = o.copy()
+    k = int(i1.get_loc(pd.Timestamp("2026-12-03 10:20", tz="UTC")))
+    lo[k - 12], hi[k - 12] = 99.0, 100.05                     # the sweep inside the 15-minute bar
+    hi[k - 1], cl[k - 1], lo[k - 1] = 100.4, 100.35, 100.0
+    hi[k], cl[k], lo[k] = 100.6, 100.55, 100.2                # gap: 100.05 (k-2 high) -> 100.2
+    hi[k + 1], lo[k + 1], cl[k + 1] = 100.5, 100.15, 100.3    # fills the limit at 100.2
+    for j in range(k + 2, n):
+        hi[j], lo[j], cl[j] = 104.0, 100.25, 103.0            # rally through the 2R target
+    m1 = pd.DataFrame({"open": cl, "high": hi, "low": lo, "close": cl, "volume": 1.0}, index=i1)
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st["last_bar"] = i1[90].isoformat()
+    g.step(st, m1, m15, (i1[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
     t = st["trades"][0]
-    assert t["side"] == "long" and t["level"].endswith("low") and t["entry"] == 101.2
-    assert t["reason"] == "target" and t["stop"] < 99.0
+    assert t["side"] == "long" and t["level"].endswith("low") and t["entry"] == 100.2
+    assert t["stop"] < 99.0 and t["reason"] == "target"
     assert abs(t["pnl"] - 0.02 * 100 * 2) < 0.05                # 2% risk, 2R target
+    assert g.step(st, m1, m15, (i1[-1] + pd.Timedelta(minutes=1)).to_pydatetime())["events"] == []
