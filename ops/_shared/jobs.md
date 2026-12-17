@@ -16,7 +16,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
   1. Upload each `dashboard/*.json` file with `upload_asset`.
   2. Read `datasets/<id>` with `db_get` to get its version.
   3. Merge the new `source.url` and `updated.at`, passing that version as `ifVersion`.
-- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), corrector_summary, corrector_trades, corrector_equity (the gold corrector bot), fvg_summary, fvg_trades (the sweep + FVG bot), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
+- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), corrector_summary, corrector_trades, corrector_equity (the gold corrector bot), fvg_summary, fvg_trades (the sweep + FVG bot), scorecard (live vs test), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
 
 ## Alert rule
 Send one push notification only when something needs attention:
@@ -25,6 +25,8 @@ Send one push notification only when something needs attention:
 - a sleeve's drawdown reaches 10%;
 - the gold cycle did not run today (no `gold:` commit), or an attempt tripled or was wiped (say which);
 - the corrector or the sweep + FVG bot is 25% or more below $100, or one stopped (wiped);
+- a scorecard row turned `behind` or `review due` (compare with the last commit's scorecard; say which bot, live vs expected, and for `review due` ask the owner whether to keep it). Never switch a bot off without the owner;
+- `archive` failed, or added no 1-minute bars on a weekday;
 - a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
@@ -36,7 +38,8 @@ The forex sleeve was retired on 2026-12-15 (owner: only gold). This job now runs
 3. Run `python3 -m tradingbot gold-paper`, then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles yesterday's attempt (tripled, wiped or closed at the market) and opens today's.
 3b. Run `python3 -m tradingbot corrector-paper`, then `python3 -m tradingbot corrector-report`. It replays weekend hours too, on PAXG-USD, so Monday's run catches up the weekend. It replays every hourly bar completed since its last run (the day's one trade opens on the 07:00 UTC bar), so running it twice is harmless.
 3c. Run `python3 -m tradingbot fvg-paper`, then `python3 -m tradingbot fvg-report`. It replays the 1-minute bars since its last run against 15-minute sweeps. Yahoo serves 7 days of 1-minute bars, so if it has not run for more than 6 days, alert the owner that bars were skipped.
-4. Commit only `state/gold_experiment.json`, `state/gold_corrector.json` and `state/gold_fvg.json` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+3d. Run `python3 -m tradingbot archive` (saves the 1-minute and 15-minute gold bars into `state/archive/`), then `python3 -m tradingbot scorecard`.
+4. Commit only `state/gold_experiment.json`, `state/gold_corrector.json`, `state/gold_fvg.json` and `state/archive/` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Gold catch-up
@@ -46,6 +49,6 @@ The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if 
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
 1b. Run the Gold catch-up above.
 2. Refresh the dashboard, as in Dashboard above. Then check the artifact's `data/users/u_XINEgwNFNH1rdb35DhgPcA/runs` for faults.
-3. Run `python3 -m tradingbot report`, `python3 -m tradingbot gold-report`, `python3 -m tradingbot corrector-report` and `python3 -m tradingbot fvg-report`.
+3. Run `python3 -m tradingbot report`, `python3 -m tradingbot gold-report`, `python3 -m tradingbot corrector-report`, `python3 -m tradingbot fvg-report` and `python3 -m tradingbot scorecard`.
 4. Fix clear bugs yourself: tests must pass, follow the Git section of [rules](rules.md), and add a Changelog note.
 5. Apply the alert rule. End with a two-line summary covering both sleeves.

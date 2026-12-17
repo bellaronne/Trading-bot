@@ -559,3 +559,32 @@ def test_gold_corrector_weekend_trades_weekend_symbol_and_closes_at_the_edges():
     assert reasons[1] == ("2026-12-20T05", "time")                       # Saturday: 22 bars, before Sunday 07:00
     assert ("2026-12-20T22", "weekend end") in reasons                   # Sunday 17:00 New York bar
     assert all(c["market"] == "PAXG-USD" for c in out["closed"][1:3])
+
+
+def test_scorecard_status_and_review_gate():
+    from tradingbot import scorecard as sc
+    lo, hi = sc.band(0.6, 100)
+    assert abs(lo - 0.504) < 0.001 and abs(hi - 0.696) < 0.001
+    corr = {"trades": [{"pnl": 1.0, "reason": "target", "market": "GC=F"}] * 12
+                      + [{"pnl": -1.0, "reason": "stop", "market": "GC=F"}] * 28
+                      + [{"pnl": -0.5, "reason": "rule change"}]}
+    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0}] * 3}
+    fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
+    rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, corr, fvg)}
+    wd = rows[("Corrector (weekdays)", "won")]
+    assert wd["n"] == 40 and wd["live"] == 0.3 and wd["status"] == "review due"   # rule-change trade excluded
+    assert rows[("100x bot", "wiped")]["status"] == "too early"
+    assert rows[("Corrector (weekends, PAX Gold)", "won")]["n"] == 0
+    f = rows[("Sweep + FVG bot", "won")]
+    assert f["n"] == 60 and f["pnl"] > 0 and f["status"] == "ahead"              # 67% vs 38% (range 26-50%), profit: no review
+
+
+def test_archive_merge_is_idempotent(tmp_path, monkeypatch):
+    from tradingbot import archive
+    monkeypatch.setattr(archive, "DIR", tmp_path)
+    idx = pd.date_range("2026-11-30 23:58", periods=4, freq="min", tz="UTC")
+    df = pd.DataFrame({"open": 1.0, "high": 2.0, "low": 0.5, "close": [1.0, 1.1, 1.2, 1.3], "volume": 5.0}, index=idx)
+    assert archive.merge("GC=F", "1m", df) == {"2026-11": 2, "2026-12": 2}
+    assert archive.merge("GC=F", "1m", df) == {"2026-11": 0, "2026-12": 0}
+    back = archive.load("GC=F", "1m")
+    assert len(back) == 4 and back["close"].iloc[-1] == 1.3 and str(back.index.tz) == "UTC"

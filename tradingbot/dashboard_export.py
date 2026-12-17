@@ -206,6 +206,16 @@ def export_fvg():
                           for x in t[-60:]], "The sweep + FVG bot's last 60 closed trades.")
 
 
+def export_scorecard():
+    """Live results vs each gold bot's test (owner request 2026-12-17)."""
+    from .gold_corrector import load as load_c
+    from .gold_fvg import load as load_f
+    from .gold_x import load as load_x
+    from .scorecard import build
+    _write("scorecard", build(load_x(), load_c(), load_f()),
+           "tradingbot/scorecard.py: expected rates from each bot's test; low/high = the 95% range a live rate should fall in by chance for n trades; status too early / on track / behind / ahead / review due.")
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     export_changelog()
@@ -214,6 +224,7 @@ def main():
     export_gold()
     export_corrector()
     export_fvg()
+    export_scorecard()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 

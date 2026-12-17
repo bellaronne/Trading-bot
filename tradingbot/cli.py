@@ -64,6 +64,8 @@ def main(argv=None):
     sub.add_parser("gold-report", help="show the gold 100x experiment")
     sub.add_parser("corrector-paper", help="replay new hourly bars for the gold corrector bot (sim)")
     sub.add_parser("corrector-report", help="show the gold corrector bot")
+    sub.add_parser("archive", help="save the 1-minute and 15-minute gold bars Yahoo serves now into state/archive")
+    sub.add_parser("scorecard", help="live gold bot results vs their tests")
     sub.add_parser("fvg-paper", help="replay new hourly bars for the gold sweep + FVG bot (sim)")
     sub.add_parser("fvg-report", help="show the gold sweep + FVG bot")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
@@ -193,6 +195,19 @@ def main(argv=None):
         cst = load(cfg=cfg.get("gold_corrector"))
         wpx = latest_price(cst["weekend_symbol"]) if cst.get("weekend") else None
         print(json.dumps(summary(cst, latest_price(SYMBOL), wpx), indent=2, default=str))
+    elif a.cmd == "archive":
+        from .archive import run as run_archive
+        print(json.dumps(run_archive(), indent=2))
+    elif a.cmd == "scorecard":
+        from .gold_corrector import load as load_c
+        from .gold_fvg import load as load_f
+        from .gold_x import load as load_x
+        from .scorecard import build
+        for r in build(load_x(), load_c(), load_f()):
+            live = "-" if r["live"] is None else f"{r['live']:.0%}"
+            print(f"{r['bot']:32s} {r['measure']:8s} expected {r['expected']:.0%} live {live:>5s} "
+                  f"n {r['n']:3d} range {r['low']:.0%}-{r['high']:.0%} P/L {r['pnl']:+8.2f}  {r['status']}"
+                  + (f" ({r['review']})" if r["review"] else ""))
     elif a.cmd == "fvg-paper":
         from .gold_fvg import run_live as run_fvg
         print(json.dumps(run_fvg(cfg.get("gold_fvg")), indent=2, default=str))
