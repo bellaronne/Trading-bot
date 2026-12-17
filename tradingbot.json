@@ -57,9 +57,10 @@
     "spread_bps": 2.0,
     "financing": 0.025,
     "sma": 50,
-    "trail_activate": 0.002,
+    "trail_activate": 0.003,
     "trail_distance": 0.001,
-    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). v0.26 trailing stop (owner: go for wins): once gold is +0.2% our way the stop follows the best price 0.1% behind. 2.4-year replay: won 81%, wiped 16%, average win +$28."
+    "entry_ny": "09:00",
+    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). Opens at 09:00 New York (v0.29). Trailing stop: once gold is +0.3% our way (v0.29; +0.2% in v0.26) the stop follows the best price 0.1% behind."
   },
   "gold_fvg": {
     "start": 100.0,

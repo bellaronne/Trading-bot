@@ -6,8 +6,11 @@ Each trading day one attempt stakes $100 on gold (Yahoo GC=F) at 100x leverage:
 - take profit when the stake has tripled (gold +2% in our favour);
 - stopped out when the stake is gone (gold 1% against us);
 - trailing stop (v0.26, owner: "go for wins over anything else"): once gold
-  has moved +0.2% our way, the stop follows the best price 0.1% behind it, so
-  a winning day locks its gain (outcome "trailed");
+  has moved +0.3% our way (v0.29, owner: bigger wins; was +0.2%), the stop
+  follows the best price 0.1% behind it, so a winning day locks its gain
+  (outcome "trailed");
+- since v0.29 (owner request) the attempt opens at 09:00 New York, the US
+  open, and is settled at the next weekday's 09:00 run (was 16:50);
 - otherwise closed at the next daily cycle at the market.
 Exits are checked on 5-minute bars after entry (hourly if those are missing).
 When one bar touches both, the stop is assumed to come first; when a bar sets
@@ -32,7 +35,8 @@ SYMBOL = "GC=F"
 STATE = Path("state/gold_experiment.json")
 DEFAULTS = {"stake": 100.0, "leverage": 100.0, "take_profit": 3.0, "spread_bps": 2.0,
             "financing": 0.025, "sma": 50,
-            "trail_activate": 0.002, "trail_distance": 0.001}
+            "trail_activate": 0.003, "trail_distance": 0.001, "entry_ny": "09:00"}
+RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny")     # tradingbot.json wins over saved state
 
 
 def new_state(cfg: dict | None = None) -> dict:
@@ -93,7 +97,7 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     return {"opened": pos["time"], "closed": now.isoformat(), "side": "long" if side > 0 else "short",
             "entry": round(entry, 2), "exit": round(exit_px, 2), "outcome": outcome if value > 0 else "wiped",
             "stake": pos["stake"], "value": value, "pnl": round(value - pos["stake"], 2),
-            "rule": "trail" if act else "fixed"}
+            "rule": "trail" if act else "fixed", "trail_activate": act}
 
 
 def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
@@ -130,7 +134,7 @@ def summary(st: dict, price: float | None = None) -> dict:
             "won": sum(x["pnl"] > 0 for x in a),
             "wiped": sum(x["outcome"] == "wiped" for x in a),
             "closed_at_time": sum(x["outcome"] == "time" for x in a),
-            "open": st["open"], "open_value_now": open_val, "price": price, "recent": a[-5:]}
+            "last_cycle": st.get("last_cycle"), "open": st["open"], "open_value_now": open_val, "price": price, "recent": a[-5:]}
 
 
 def ny_day(now: datetime | None = None) -> tuple[str, int]:
@@ -150,14 +154,32 @@ def due(st: dict, now: datetime | None = None) -> str | None:
     return None
 
 
-def run_live(cfg: dict | None = None, now: datetime | None = None) -> dict:
+def wait_for_entry(entry_ny: str, now: datetime | None = None, max_wait_s: int = 9 * 60) -> float:
+    """Seconds to wait until today's entry time (HH:MM New York), if it is at most
+    `max_wait_s` away; 0 when it has passed or is further off."""
+    t = pd.Timestamp(now or datetime.now(timezone.utc)).tz_convert("America/New_York")
+    hh, mm = (int(x) for x in entry_ny.split(":"))
+    gap = (t.normalize() + pd.Timedelta(hours=hh, minutes=mm) - t).total_seconds()
+    return gap if 0 < gap <= max_wait_s else 0.0
+
+
+def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = True) -> dict:
     """Fetch prices and run one cycle against state/gold_experiment.json. Safe to call
-    again: a second call on the same New York day does nothing."""
+    again: a second call on the same New York day does nothing. Started up to 9
+    minutes before the entry time (09:00 New York), it waits for it."""
+    import time
     from .data import fetch_bars, latest_price
     st = load(cfg=cfg)
     for k, v in DEFAULTS.items():          # settings added in later versions
         st.setdefault(k, v)
+    for k in RULE_KEYS:
+        if cfg and k in cfg:
+            st[k] = cfg[k]
     why = due(st, now)
+    if not why and wait and not now:
+        pause = wait_for_entry(st["entry_ny"])
+        if pause:
+            time.sleep(pause)
     if why:
         return {"skipped": why, "bankroll": st["bankroll"], "open": st["open"]}
     daily = fetch_bars(SYMBOL, range_="1y", interval="1d", use_cache=False)["close"]

@@ -134,7 +134,7 @@ def export_gold():
     from .events import in_window
     rows = [{"opened": x["opened"], "closed": x["closed"], "side": x["side"], "entry": x["entry"], "exit": x["exit"],
              "outcome": x["outcome"], "stake": x["stake"], "value": x["value"], "pnl": x["pnl"],
-             "release": in_window(x["opened"], x["closed"]), "rule": x.get("rule", "fixed")} for x in a]
+             "release": in_window(x["opened"], x["closed"]), "rule": x.get("rule", "fixed"), "trail_activate": x.get("trail_activate")} for x in a]
     if o:
         rows.append({"opened": o["time"], "closed": None, "side": "long" if o["side"] > 0 else "short",
                      "entry": round(o["entry"], 2), "exit": None, "outcome": "open", "stake": o["stake"],

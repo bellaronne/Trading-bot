@@ -1,8 +1,9 @@
 """Backtests of the three gold bots for the dashboard's Backtests page (owner request
 2026-12-17). Each bot's live code is replayed on past prices from Yahoo:
 
-- 100x bot: every weekday's 16:50 New York attempt on 2 years of hourly gold
-  futures bars, settled with gold_x.settle, with and without the v0.26 trailing stop;
+- 100x bot: every weekday's attempt on 2 years of hourly gold futures bars, settled
+  with gold_x.settle: the live rule (09:00 New York, trail from +0.3%), the v0.26 rule
+  (16:50, +0.2%) and no trailing stop;
 - sweep + FVG bot: gold_fvg.step on the archived 1-minute bars (state/archive) plus
   fresh 15-minute bars.
 
@@ -48,17 +49,24 @@ def _stats(bot: str, variant: str, pnls: list[float], days: list, start: float, 
     return row, rows
 
 
-def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, trail: bool) -> list[dict]:
-    """The 100x bot's daily attempts: entry at the close of the 16:00 New York hourly bar,
-    settled at the next weekday's one, exits checked on the hourly bars in between."""
+def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict | None = None) -> list[dict]:
+    """The 100x bot's daily attempts on hourly bars. Entry at "HH:00" New York is the open
+    of that hour's bar (the bar is then part of the path); any other "HH:MM" is taken as the
+    close of hour HH's bar. Each attempt is settled at the next weekday's entry."""
     from . import gold_x
-    st = gold_x.new_state({**_cfg("gold"), **({} if trail else {"trail_activate": None})})
+    st = gold_x.new_state({**_cfg("gold"), **(overrides or {})})
+    hh, mm = (int(x) for x in st["entry_ny"].split(":"))
+    at_open = mm == 0
     h = hourly.dropna(subset=["close"])
     ny = h.index.tz_convert("America/New_York")
-    ent = [i for i, t in enumerate(ny) if t.hour == 16 and t.minute == 0 and t.weekday() < 5]
+    ent = [i for i, t in enumerate(ny) if t.hour == hh and t.minute == 0 and t.weekday() < 5]
     dc = daily_close.dropna()
     dc.index = pd.DatetimeIndex(dc.index).tz_localize(None).date if getattr(dc.index, "tz", None) is None \
         else pd.DatetimeIndex(dc.index).tz_convert("America/New_York").date
+    def point(i):                        # (time, price, index of the first bar after it)
+        if at_open:
+            return h.index[i].to_pydatetime() - timedelta(seconds=1), float(h["open"].iloc[i]), i
+        return h.index[i].to_pydatetime() + timedelta(minutes=59), float(h["close"].iloc[i]), i + 1
     out = []
     for i, j in zip(ent, ent[1:]):
         day = ny[i].date()
@@ -66,13 +74,12 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, trail: bool) -> 
         if len(prior) < int(st["sma"]) + 1:
             continue
         side = gold_x.signal(prior, int(st["sma"]))
-        px = float(h["close"].iloc[i])
-        t0 = h.index[i].to_pydatetime() + timedelta(minutes=59)
+        t0, px, _ = point(i)
         pos = {"time": t0.isoformat(), "side": side, "entry": px * (1 + side * st["spread_bps"] / 2 / 10_000),
                "stake": st["stake"], "trail_activate": st.get("trail_activate"),
                "trail_distance": st.get("trail_distance")}
-        t1 = h.index[j].to_pydatetime() + timedelta(minutes=59)
-        rec = gold_x.settle(pos, h.iloc[:j + 1], float(h["close"].iloc[j]), st, t1)
+        t1, px1, k = point(j)
+        rec = gold_x.settle(pos, h.iloc[:k], px1, st, t1)
         rec["day"] = day.isoformat()
         out.append(rec)
     return out
@@ -101,8 +108,10 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     daily = fetch_bars("GC=F", range_="5y", interval="1d", use_cache=False)["close"]
     summary, curves = [], []
 
-    for trail, name in ((True, "Trailing stop (live since v0.26)"), (False, "Old rule: no trailing stop")):
-        recs = gold_x_replay(hourly, daily, trail)
+    for over, name in (({}, "Live: 09:00 New York, trail from +0.3%"),
+                       ({"entry_ny": "16:50", "trail_activate": 0.002}, "v0.26: 16:50 New York, trail from +0.2%"),
+                       ({"trail_activate": None}, "No trailing stop, 09:00 New York")):
+        recs = gold_x_replay(hourly, daily, over)
         row, c = _stats("100x bot", name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0,
                         "A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. "
                         "Exits checked on hourly bars (a new best price and a fall back to the trail in the "

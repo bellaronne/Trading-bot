@@ -5,8 +5,9 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Job | When | Runs | Session |
 |---|---|---|---|
 | ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
-| Forex cycle (now both gold bots) | 16:50 | see Forex cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
-| Gold catch-up (backup) | 19:41 | see Gold catch-up below: runs the gold cycle only if 16:50 did not | the bot's main session |
+| Gold 100x cycle | 08:52 (the bot waits and opens at 09:00) | see Gold 100x cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
+| Gold catch-up (backup) | 09:41 | see Gold catch-up below: runs the 100x cycle only if 08:52 did not | the bot's main session |
+| Forex cycle (now the sweep + FVG bot, archive, scorecard) | 16:50 | see Forex cycle, step by step | the bot's main session |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
 
@@ -23,7 +24,7 @@ Send one push notification only when something needs attention:
 - a cycle errored or didn't run;
 - orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
-- the gold cycle did not run today (no `gold:` commit), or an attempt tripled or was wiped (say which);
+- the 100x cycle did not run today (no `gold-x:` commit) or the 16:50 cycle did not (no `gold:` commit), or an attempt tripled or was wiped (say which);
 - the sweep + FVG bot is 25% or more below $100, or it stopped (wiped);
 - a scorecard row turned `behind` or `review due` (compare with the last commit's scorecard; say which bot, live vs expected, and for `review due` ask the owner whether to keep it). Never switch a bot off without the owner;
 - `archive` failed, or added no 1-minute bars on a weekday;
@@ -31,19 +32,27 @@ Send one push notification only when something needs attention:
 
 Otherwise stay quiet.
 
-## Forex cycle, step by step
-The forex sleeve was retired on 2026-12-15 (owner: only gold). This job now runs the **gold 100x experiment** (`tradingbot/gold_x.py`, state in `state/gold_experiment.json`).
+## Gold 100x cycle, step by step
+Since v0.29 (owner request 2026-12-17) the **gold 100x experiment** (`tradingbot/gold_x.py`, state in `state/gold_experiment.json`) opens its attempt at 09:00 New York, the US open.
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
-2. If `git log -1 --format=%s -- state/gold_experiment.json` already says `gold: daily cycle <today's New York date>`, stop: never run two cycles in one day.
-3. Run `python3 -m tradingbot gold-paper`, then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles yesterday's attempt (tripled, trailed (trailing stop locked a gain), wiped or closed at the market) and opens today's.
+2. If `git log -1 --format=%s -- state/gold_experiment.json` already says `gold-x: attempt <today's New York date>`, stop: never run two cycles in one day.
+3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms (started up to 9 minutes before 09:00 it waits until 09:00:00 New York), then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt (tripled, trailed (trailing stop locked a gain), wiped or closed at the market) and opens today's.
+4. Commit only `state/gold_experiment.json` as `gold-x: attempt <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+5. Apply the alert rule to the settled attempt (tripled or wiped: one push notification). If a step fails, send a push notification with the error.
+
+## Forex cycle, step by step
+The forex sleeve was retired on 2026-12-15 (owner: only gold). Since v0.29 this evening job runs the sweep + FVG bot, the archive and the scorecard; the 100x bot runs in the morning job above.
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
+2. If `git log -1 --format=%s -- state/gold_fvg.json` already says `gold: daily cycle <today's New York date>`, stop: never run two cycles in one day.
+3. (The 100x bot moved to the Gold 100x cycle at 09:00 New York in v0.29. Do not run `gold-paper` here.)
 3b. (The gold corrector bot was removed on 2026-12-17 at the owner's request; its final record is in `state/retired/gold_corrector.json`. Do not run or restore it.)
 3c. Run `python3 -m tradingbot fvg-paper`, then `python3 -m tradingbot fvg-report`. It replays the 1-minute bars since its last run against 15-minute sweeps. Yahoo serves 7 days of 1-minute bars, so if it has not run for more than 6 days, alert the owner that bars were skipped.
 3d. Run `python3 -m tradingbot archive` (saves the 1-minute and 15-minute gold bars into `state/archive/`), then `python3 -m tradingbot scorecard`.
-4. Commit only `state/gold_experiment.json`, `state/gold_fvg.json` and `state/archive/` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+4. Commit only `state/gold_fvg.json` and `state/archive/` as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Gold catch-up
-The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if `git log -1 --format=%s -- state/gold_experiment.json` does not say `gold: daily cycle <today's New York date>`, run Forex cycle steps 3-4 now and send a push notification saying the 16:50 run was missed and the attempt was opened late (give the time). Otherwise do nothing and stay quiet.
+The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if `git log -1 --format=%s -- state/gold_experiment.json` does not say `gold-x: attempt <today's New York date>` and the bot's `last_cycle` in `python3 -m tradingbot gold-report` is not today, run Gold 100x cycle steps 3-4 now and send a push notification saying the 09:00 run was missed and the attempt was opened late (give the time). Otherwise do nothing and stay quiet.
 
 ## Daily health check, step by step
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.

@@ -441,7 +441,7 @@ def test_gold_experiment_trailing_stop():
     up = pd.Series([100.0] * 49 + [110.0])                     # long
     st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
     gold_x.cycle(st, up, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
-    assert st["open"]["trail_activate"] == 0.002
+    assert st["open"]["trail_activate"] == 0.003
     # +0.1%: trail not yet on; +0.5% best (4020): trail at 4015.98; next bar falls to 4010 -> trailed
     bars = _gold_hourly([[4004, 3995], [4020, 4017], [4019, 4010]])
     out = gold_x.cycle(st, up, bars, 3990.0, datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
@@ -520,13 +520,14 @@ def test_scorecard_status_and_review_gate():
     from tradingbot import scorecard as sc
     lo, hi = sc.band(0.6, 100)
     assert abs(lo - 0.504) < 0.001 and abs(hi - 0.696) < 0.001
-    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail"}] * 3
-                      + [{"outcome": "tripled", "pnl": 200.0}]}                # pre-v0.26 attempt: not counted
+    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003}] * 3
+                      + [{"outcome": "tripled", "pnl": 200.0}]                 # pre-v0.26 attempt: not counted
+                      + [{"outcome": "trailed", "pnl": 20.0, "rule": "trail", "trail_activate": 0.002}]}   # v0.26 rule
     fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, fvg)}
     assert rows[("100x bot", "wiped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
     assert len(rows) == 3
-    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail"}] * 40}
+    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx40, fvg)}
     assert rows[("100x bot", "won")]["status"] == "review due"                     # 0% won after 40 attempts
     f = rows[("Sweep + FVG bot", "won")]
@@ -572,6 +573,14 @@ def test_exposure_snapshot():
     assert [r["bot"] for r in rows] == ["100x bot", "Sweep + FVG bot", "Total"]
     assert rows[0]["gold_usd"] == -220.0 and abs(rows[1]["gold_usd"] - 330.0) < 1e-9
     assert rows[-1]["together"] == "against each other" and abs(rows[-1]["gold_usd"] - 110.0) < 1e-9
+
+
+def test_gold_x_waits_for_the_0900_entry():
+    from datetime import datetime, timezone
+    from tradingbot import gold_x
+    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 13, 52, tzinfo=timezone.utc)) == 480   # 08:52 NY
+    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 14, 1, tzinfo=timezone.utc)) == 0     # past it
+    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)) == 0     # 2 h early
 
 
 def test_backtest_stats_curve_and_drop():
