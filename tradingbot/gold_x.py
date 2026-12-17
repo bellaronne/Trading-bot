@@ -1,8 +1,9 @@
 """Gold 100x one-day experiment (self-hosted paper sim, owner request 2026-12-15).
 
 Each trading day one attempt stakes $100 on gold (Yahoo GC=F) at 100x leverage:
-- direction: long when the last completed daily close is above its 50-day
-  average, short below (the least bad rule over 20 years of gold);
+- direction (v0.30, owner-approved): long when gold at entry is above the last
+  completed daily close (it rose overnight), short when below; the 50-day
+  average rule (v0.17-v0.29) is kept as `direction: "sma"` and breaks a tie;
 - take profit when the stake has tripled (gold +2% in our favour);
 - stopped out when the stake is gone (gold 1% against us);
 - trailing stop (v0.26, owner: "go for wins over anything else"): once gold
@@ -35,8 +36,8 @@ SYMBOL = "GC=F"
 STATE = Path("state/gold_experiment.json")
 DEFAULTS = {"stake": 100.0, "leverage": 100.0, "take_profit": 3.0, "spread_bps": 2.0,
             "financing": 0.025, "sma": 50,
-            "trail_activate": 0.003, "trail_distance": 0.001, "entry_ny": "09:00"}
-RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny")     # tradingbot.json wins over saved state
+            "trail_activate": 0.003, "trail_distance": 0.001, "entry_ny": "09:00", "direction": "overnight"}
+RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny", "direction")     # tradingbot.json wins over saved state
 
 
 def new_state(cfg: dict | None = None) -> dict:
@@ -56,6 +57,17 @@ def signal(daily_closes: pd.Series, sma: int = 50) -> int:
     """+1 long / -1 short from the last completed daily close vs its moving average."""
     c = daily_closes.dropna()
     return 1 if c.iloc[-1] > c.iloc[-sma:].mean() else -1
+
+
+def direction(st: dict, daily_closes: pd.Series, price: float) -> int:
+    """+1 long / -1 short for a new attempt. "overnight": gold at entry vs the last completed
+    daily close; "sma": the last close vs its moving average (also the tie-break)."""
+    by_sma = signal(daily_closes, int(st["sma"]))
+    if st.get("direction", "sma") == "overnight":
+        last = float(daily_closes.dropna().iloc[-1])
+        if price != last:
+            return 1 if price > last else -1
+    return by_sma
 
 
 def stake_multiple(side: int, entry: float, price: float, lev: float) -> float:
@@ -97,7 +109,7 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     return {"opened": pos["time"], "closed": now.isoformat(), "side": "long" if side > 0 else "short",
             "entry": round(entry, 2), "exit": round(exit_px, 2), "outcome": outcome if value > 0 else "wiped",
             "stake": pos["stake"], "value": value, "pnl": round(value - pos["stake"], 2),
-            "rule": "trail" if act else "fixed", "trail_activate": act}
+            "rule": "trail" if act else "fixed", "trail_activate": act, "direction": pos.get("direction", "sma")}
 
 
 def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
@@ -110,16 +122,45 @@ def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
         st["attempts"].append(rec)
         st["bankroll"] = round(st["bankroll"] + rec["pnl"], 2)
         st["open"], out["closed"] = None, rec
-    side = signal(daily_closes, int(st["sma"]))
+    side = direction(st, daily_closes, price)
     entry = price * (1 + side * st["spread_bps"] / 2 / 10_000)
     st["open"] = {"time": now.isoformat(), "side": side, "entry": entry, "stake": st["stake"],
-                  "ounces": st["stake"] * st["leverage"] / entry,
+                  "ounces": st["stake"] * st["leverage"] / entry, "direction": st.get("direction", "sma"),
                   "trail_activate": st.get("trail_activate"), "trail_distance": st.get("trail_distance")}
     out["opened"] = {**st["open"], "side": "long" if side > 0 else "short",
                      "take_profit": round(entry * (1 + side * (st["take_profit"] - 1) / st["leverage"]), 2),
                      "stop": round(entry * (1 - side / st["leverage"]), 2)}
     out["bankroll"] = st["bankroll"]
     return out
+
+
+def check(st: dict, bars: pd.DataFrame, price: float, now: datetime | None = None) -> dict | None:
+    """Close the open attempt early if its stop, trailing stop or triple price has been hit
+    in `bars` since it opened (v0.30 hourly check). Returns the closed attempt, else None."""
+    now = now or datetime.now(timezone.utc)
+    if not st["open"]:
+        return None
+    rec = settle(st["open"], bars, price, st, now)
+    if rec["outcome"] == "time":            # nothing hit yet: keep it open
+        return None
+    rec["closed_by"] = "hourly check"
+    st["attempts"].append(rec)
+    st["bankroll"] = round(st["bankroll"] + rec["pnl"], 2)
+    st["open"] = None
+    return rec
+
+
+def run_check(cfg: dict | None = None) -> dict:
+    """Hourly: settle the open attempt as soon as an exit has been hit (5-minute bars)."""
+    from .data import fetch_bars, latest_price
+    st = load(cfg=cfg)
+    if not st["open"]:
+        return {"closed": None, "open": None, "bankroll": st["bankroll"]}
+    bars = fetch_bars(SYMBOL, range_="5d", interval="5m", use_cache=False)
+    rec = check(st, bars, latest_price(SYMBOL))
+    if rec:
+        save(st)
+    return {"closed": rec, "open": st["open"], "bankroll": st["bankroll"]}
 
 
 def summary(st: dict, price: float | None = None) -> dict:

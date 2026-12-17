@@ -14,14 +14,14 @@ import math
 
 # Expected rates, from the tests in the README changelog.
 EXPECT = {
-    "gold_x": {"won": (0.74, "v0.29: 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days"),
-               "wiped": (0.21, "v0.29: 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days")},
+    "gold_x": {"won": (0.73, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days"),
+               "wiped": (0.21, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days")},
     "fvg": {"won": (0.42, "v0.24: last 30 days of 1-minute bars, opening hours only, 38 trades")},
 }
-GOLD_X_TRAIL = 0.003          # the 100x rule the expected rates above belong to (v0.29)
+GOLD_X_TRAIL, GOLD_X_DIRECTION = 0.003, "overnight"    # the 100x rule the expected rates belong to (v0.30)
 MIN_N = {"gold_x": 20, "fvg": 20}
 # Review gates: (trades needed, what is checked)
-GATES = {"gold_x": (40, "win rate or wipe-outs behind their range after 40 attempts under the v0.29 rule"), "fvg": (60, "loss after 60 trades")}
+GATES = {"gold_x": (40, "win rate or wipe-outs behind their range after 40 attempts under the v0.30 rule"), "fvg": (60, "loss after 60 trades")}
 NAMES = {"gold_x": "100x bot", "fvg": "Sweep + FVG bot"}
 
 
@@ -59,7 +59,8 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
 
 
 def build(gold_x: dict, fvg: dict) -> list[dict]:
-    a = [x for x in gold_x["attempts"] if x.get("trail_activate") == GOLD_X_TRAIL]   # attempts under the current rule
+    a = [x for x in gold_x["attempts"] if x.get("trail_activate") == GOLD_X_TRAIL
+         and x.get("direction") == GOLD_X_DIRECTION]                         # attempts under the current rule
     rows = [_row("gold_x", "won", sum(x["pnl"] > 0 for x in a), len(a), sum(x["pnl"] for x in a)),
             _row("gold_x", "wiped", sum(x["outcome"] == "wiped" for x in a), len(a), sum(x["pnl"] for x in a))]
     ft = fvg["trades"]

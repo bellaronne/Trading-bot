@@ -407,7 +407,7 @@ def test_gold_experiment_take_profit_and_stop():
     import pandas as pd
     from tradingbot import gold_x
     up = pd.Series([100.0] * 49 + [110.0])                     # above its 50-day average -> long
-    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0, "trail_activate": None})   # pre-v0.26 rule
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0, "trail_activate": None, "direction": "sma"})   # pre-v0.26 rule
     t0 = datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc)
     out = gold_x.cycle(st, up, _gold_hourly([]), 4000.0, t0)
     assert out["opened"]["side"] == "long" and out["opened"]["take_profit"] == 4080.0 and out["opened"]["stop"] == 3960.0
@@ -426,7 +426,7 @@ def test_gold_experiment_time_exit_with_costs():
     import pandas as pd
     from tradingbot import gold_x
     down = pd.Series([100.0] * 49 + [90.0])                    # below its average -> short
-    st = gold_x.new_state({"spread_bps": 0.0, "trail_activate": None})
+    st = gold_x.new_state({"spread_bps": 0.0, "trail_activate": None, "direction": "sma"})
     gold_x.cycle(st, down, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
     out = gold_x.cycle(st, down, _gold_hourly([[4010, 3990]]), 3996.0,
                        datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
@@ -439,7 +439,7 @@ def test_gold_experiment_trailing_stop():
     import pandas as pd
     from tradingbot import gold_x
     up = pd.Series([100.0] * 49 + [110.0])                     # long
-    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0, "direction": "sma"})
     gold_x.cycle(st, up, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
     assert st["open"]["trail_activate"] == 0.003
     # +0.1%: trail not yet on; +0.5% best (4020): trail at 4015.98; next bar falls to 4010 -> trailed
@@ -520,14 +520,14 @@ def test_scorecard_status_and_review_gate():
     from tradingbot import scorecard as sc
     lo, hi = sc.band(0.6, 100)
     assert abs(lo - 0.504) < 0.001 and abs(hi - 0.696) < 0.001
-    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003}] * 3
+    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003, "direction": "overnight"}] * 3
                       + [{"outcome": "tripled", "pnl": 200.0}]                 # pre-v0.26 attempt: not counted
                       + [{"outcome": "trailed", "pnl": 20.0, "rule": "trail", "trail_activate": 0.002}]}   # v0.26 rule
     fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, fvg)}
     assert rows[("100x bot", "wiped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
     assert len(rows) == 3
-    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003}] * 40}
+    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003, "direction": "overnight"}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx40, fvg)}
     assert rows[("100x bot", "won")]["status"] == "review due"                     # 0% won after 40 attempts
     f = rows[("Sweep + FVG bot", "won")]
@@ -573,6 +573,28 @@ def test_exposure_snapshot():
     assert [r["bot"] for r in rows] == ["100x bot", "Sweep + FVG bot", "Total"]
     assert rows[0]["gold_usd"] == -220.0 and abs(rows[1]["gold_usd"] - 330.0) < 1e-9
     assert rows[-1]["together"] == "against each other" and abs(rows[-1]["gold_usd"] - 110.0) < 1e-9
+
+
+def test_gold_x_overnight_direction_and_hourly_check():
+    from datetime import datetime, timezone
+    import pandas as pd
+    from tradingbot import gold_x
+    closes = pd.Series([100.0] * 49 + [4000.0])                # last close 4000, far above its average
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
+    assert st["direction"] == "overnight"
+    assert gold_x.direction(st, closes, 3990.0) == -1          # fell overnight: short, despite the average
+    assert gold_x.direction(st, closes, 4010.0) == 1
+    assert gold_x.direction(st, closes, 4000.0) == 1           # tie: the 50-day average decides
+    t0 = datetime(2026, 12, 18, 14, 0, tzinfo=timezone.utc)
+    gold_x.cycle(st, closes, _gold_hourly([]), 4010.0, t0)
+    assert st["open"]["side"] == 1 and st["open"]["direction"] == "overnight"
+    idx = pd.date_range("2026-12-18 14:05", periods=2, freq="5min", tz="UTC")
+    quiet = pd.DataFrame([[4015, 4005], [4016, 4008]], columns=["high", "low"], index=idx)
+    assert gold_x.check(st, quiet, 4012.0, t0) is None and st["open"]           # +0.15%: nothing hit
+    run = pd.DataFrame([[4040, 4012], [4041, 4030]], columns=["high", "low"], index=idx)
+    rec = gold_x.check(st, run, 4035.0, datetime(2026, 12, 18, 15, 0, tzinfo=timezone.utc))
+    assert rec["outcome"] == "trailed" and rec["closed_by"] == "hourly check" and st["open"] is None
+    assert st["bankroll"] == round(100 + rec["pnl"], 2) and rec["pnl"] > 0
 
 
 def test_gold_x_waits_for_the_0900_entry():

@@ -62,6 +62,7 @@ def main(argv=None):
     sub.add_parser("fx-report", help="show the forex paper account")
     sub.add_parser("gold-paper", help="run one daily cycle of the gold 100x experiment (sim)")
     sub.add_parser("gold-report", help="show the gold 100x experiment")
+    sub.add_parser("gold-check", help="close the open 100x attempt early if its stop, trailing stop or target was hit")
     sub.add_parser("archive", help="save the 1-minute and 15-minute gold bars Yahoo serves now into state/archive")
     sub.add_parser("scorecard", help="live gold bot results vs their tests")
     sub.add_parser("backtests", help="replay the gold bots' live code on past prices for the dashboard's Backtests page")
@@ -181,6 +182,9 @@ def main(argv=None):
     elif a.cmd == "gold-paper":
         from .gold_x import run_live
         print(json.dumps(run_live(cfg.get("gold")), indent=2, default=str))
+    elif a.cmd == "gold-check":
+        from .gold_x import run_check
+        print(json.dumps(run_check(cfg.get("gold")), indent=2, default=str))
     elif a.cmd == "gold-report":
         from .data import latest_price
         from .gold_x import SYMBOL, load, summary

@@ -73,8 +73,8 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict 
         prior = dc[[d < day for d in dc.index]]
         if len(prior) < int(st["sma"]) + 1:
             continue
-        side = gold_x.signal(prior, int(st["sma"]))
         t0, px, _ = point(i)
+        side = gold_x.direction(st, prior, px)
         pos = {"time": t0.isoformat(), "side": side, "entry": px * (1 + side * st["spread_bps"] / 2 / 10_000),
                "stake": st["stake"], "trail_activate": st.get("trail_activate"),
                "trail_distance": st.get("trail_distance")}
@@ -108,9 +108,10 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     daily = fetch_bars("GC=F", range_="5y", interval="1d", use_cache=False)["close"]
     summary, curves = [], []
 
-    for over, name in (({}, "Live: 09:00 New York, trail from +0.3%"),
-                       ({"entry_ny": "16:50", "trail_activate": 0.002}, "v0.26: 16:50 New York, trail from +0.2%"),
-                       ({"trail_activate": None}, "No trailing stop, 09:00 New York")):
+    for over, name in (({}, "Live: overnight direction, 09:00, trail from +0.3%"),
+                       ({"direction": "sma"}, "v0.29: 50-day average, 09:00, trail from +0.3%"),
+                       ({"direction": "sma", "entry_ny": "16:50", "trail_activate": 0.002}, "v0.26: 50-day average, 16:50, trail from +0.2%"),
+                       ({"trail_activate": None}, "No trailing stop (overnight direction, 09:00)")):
         recs = gold_x_replay(hourly, daily, over)
         row, c = _stats("100x bot", name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0,
                         "A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. "
