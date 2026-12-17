@@ -135,10 +135,14 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     for bars, mins, over, name, note in (
             (m1, 1, {}, "Live: trend filter, 1-minute entries",
              "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go."),
-            (m1, 1, {"bias": None}, "v0.24: no trend filter, 1-minute entries", "The rule before v0.32."),
+            (m1, 1, {"bias": "sma5", "wait_fvg": 60, "max_trades_day": None}, "v0.32: 5-day trend filter, 1-minute entries",
+             "The rule before v0.33."),
+            (m1, 1, {"bias": None, "wait_fvg": 60, "max_trades_day": None}, "v0.24: no trend filter, 1-minute entries", "The rule before v0.32."),
             (m5, 5, {}, "Live rule on 5-minute entries (60 days)",
              "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
-            (m5, 5, {"bias": None}, "v0.24 rule on 5-minute entries (60 days)", "The rule before v0.32, 5-minute bars.")):
+            (m5, 5, {"bias": "sma5", "wait_fvg": 60, "max_trades_day": None}, "v0.32 rule on 5-minute entries (60 days)",
+             "The rule before v0.33, 5-minute bars."),
+            (m5, 5, {"bias": None, "wait_fvg": 60, "max_trades_day": None}, "v0.24 rule on 5-minute entries (60 days)", "The rule before v0.32, 5-minute bars.")):
         st = fvg_replay(bars, m15, over, mins)
         t = st["trades"]
         row, c = _stats("Sweep + FVG bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"], note)

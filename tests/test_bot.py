@@ -637,3 +637,13 @@ def test_fvg_trend_filter_bias():
     assert (f.daily_bias(m15, None) == 0).all()
     down = m15.copy(); down[["open", "high", "low", "close"]] = 260 - down[["open", "high", "low", "close"]]
     assert f.daily_bias(down, "sma5").iloc[-1] == -1
+
+
+def test_fvg_daily_trade_cap():
+    from tradingbot import gold_fvg as f
+    st = f.new_state({"max_trades_day": 2})
+    st["trades"] = [{"opened": "2026-12-17T13:05:00+00:00"}, {"opened": "2026-12-17T14:40:00+00:00"}]
+    assert f._day_full(st, pd.Timestamp("2026-12-17T15:00:00Z"))            # two taken this New York day
+    assert not f._day_full(st, pd.Timestamp("2026-12-18T13:00:00Z"))        # a new day
+    st["max_trades_day"] = None
+    assert not f._day_full(st, pd.Timestamp("2026-12-17T15:00:00Z"))        # no cap

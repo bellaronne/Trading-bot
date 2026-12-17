@@ -8,7 +8,7 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    London (07:00-09:59 London time) or New York (08:00-10:59 New York time), when moves are
    biggest (v0.24; before that any time 07:00-16:59 UTC). It is acted on only once that
    15-minute bar has closed.
-2. 1-minute layer (the entry): after a sweep of a high (low), wait up to 60 minutes for a
+2. 1-minute layer (the entry): after a sweep of a high (low), wait up to 120 minutes (60 before v0.33) for a
    bearish (bullish) 1-minute fair value gap (bar k-2 to bar k) of at least 0.5x the average
    1-minute range of the last hour. A limit order goes at the gap's near edge, valid for 30
    minutes, cancelled if price reaches the target first.
@@ -16,9 +16,9 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    out after 4 hours otherwise. The stop is assumed first when one minute touches both.
 4. Size: risk 2% of the bankroll to the stop, at most 5x leverage. Costs 2 bp per fill and
    2.5%/yr financing.
-5. Trend filter (v0.32, `bias: "sma5"`): a sweep is taken only in the direction of the daily
-   trend: long when the last completed New York day closed above its 5-day average, short
-   below. Optional and off: a trailing stop (v0.31), mid-gap entries, other stop buffers and
+5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
+   of the daily trend: long when the last completed New York day closed above its 3-day
+   average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a trailing stop (v0.31), mid-gap entries, other stop buffers and
    a subset of levels (`trail_*`, `entry_frac`, `stop_buffer`, `levels`).
 
 Yahoo keeps only about 30 days of 1-minute gold bars, so the test sample is small (see the
@@ -39,7 +39,7 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "wait_fvg": 60, "wait_fill": 30, "max_bars": 240, "session": [7, 16],
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
-            "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None}
+            "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -198,7 +198,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
         while pending and pending[0]["known"] <= ts:     # a 15-minute sweep has just closed
             e = pending.pop(0)
             busy = st["pos"] or (st["setup"] and st["setup"]["stage"] == "order")
-            if not busy:
+            if not busy and not _day_full(st, e["known"]):
                 st["setup"] = {"stage": "swept", "side": e["side"], "extreme": e["extreme"], "level": e["level"],
                                "bars": 0, "time": e["bar"]}
         p, su = st["pos"], st["setup"]
@@ -250,6 +250,15 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
                 st["setup"] = None
         st["last_bar"] = t
     return {"bars": max(0, len(idx) - max(start, 2)), "events": ev}
+
+
+def _day_full(st: dict, ts: pd.Timestamp) -> bool:
+    """True when the bot has already taken max_trades_day trades this New York day."""
+    cap = st.get("max_trades_day")
+    if not cap:
+        return False
+    day = ts.tz_convert("America/New_York").date()
+    return sum(pd.Timestamp(t["opened"]).tz_convert("America/New_York").date() == day for t in st["trades"]) >= cap
 
 
 def _trail(st: dict, p: dict, high: float, low: float) -> bool:
