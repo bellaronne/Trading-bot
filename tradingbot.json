@@ -57,7 +57,9 @@
     "spread_bps": 2.0,
     "financing": 0.025,
     "sma": 50,
-    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15); replaces the forex sleeve. Lottery odds: ~5% of days triple, ~23% wipe the stake."
+    "trail_activate": 0.002,
+    "trail_distance": 0.001,
+    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). v0.26 trailing stop (owner: go for wins): once gold is +0.2% our way the stop follows the best price 0.1% behind. 2.4-year replay: won 81%, wiped 16%, average win +$28."
   },
   "gold_corrector": {
     "start": 100.0,

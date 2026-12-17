@@ -5,9 +5,14 @@ Each trading day one attempt stakes $100 on gold (Yahoo GC=F) at 100x leverage:
   average, short below (the least bad rule over 20 years of gold);
 - take profit when the stake has tripled (gold +2% in our favour);
 - stopped out when the stake is gone (gold 1% against us);
+- trailing stop (v0.26, owner: "go for wins over anything else"): once gold
+  has moved +0.2% our way, the stop follows the best price 0.1% behind it, so
+  a winning day locks its gain (outcome "trailed");
 - otherwise closed at the next daily cycle at the market.
-Take profit and stop are checked on hourly bars after entry. When one hour
-touches both, the stop is assumed to come first (conservative). Costs: 2 bp
+Exits are checked on 5-minute bars after entry (hourly if those are missing).
+When one bar touches both, the stop is assumed to come first; when a bar sets
+a new best price, a fall to the new trailing level in the same bar counts as
+hit (conservative). Attempts opened before v0.26 keep the old rule. Costs: 2 bp
 per side of notional and 2.5%/yr financing on notional while held.
 
 Every attempt starts from a fresh $100 stake. The bankroll is $100 plus the
@@ -26,7 +31,8 @@ import pandas as pd
 SYMBOL = "GC=F"
 STATE = Path("state/gold_experiment.json")
 DEFAULTS = {"stake": 100.0, "leverage": 100.0, "take_profit": 3.0, "spread_bps": 2.0,
-            "financing": 0.025, "sma": 50}
+            "financing": 0.025, "sma": 50,
+            "trail_activate": 0.002, "trail_distance": 0.001}
 
 
 def new_state(cfg: dict | None = None) -> dict:
@@ -57,19 +63,28 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     """Close the open attempt: take profit / stop from hourly bars after entry,
     else at `now_price`. Returns the attempt record."""
     side, entry, lev, tp = pos["side"], pos["entry"], st["leverage"], st["take_profit"]
+    act, dist = pos.get("trail_activate"), pos.get("trail_distance")   # None: pre-v0.26 attempt
     tp_px = entry * (1 + side * (tp - 1) / lev)
     sl_px = entry * (1 - side / lev)
     after = hourly[hourly.index > pd.Timestamp(pos["time"])]
-    outcome, exit_px = "time", now_price
+    outcome, exit_px, trailing, best = "time", now_price, False, entry
     for _, b in after.iterrows():
-        stop_hit = b["low"] <= sl_px if side > 0 else b["high"] >= sl_px
-        tp_hit = b["high"] >= tp_px if side > 0 else b["low"] <= tp_px
-        if stop_hit:
-            outcome, exit_px = "wiped", sl_px
+        adverse, favour = (b["low"], b["high"]) if side > 0 else (b["high"], b["low"])
+        if side * (adverse - sl_px) <= 0:
+            outcome, exit_px = ("trailed" if trailing else "wiped"), sl_px
             break
-        if tp_hit:
+        if side * (favour - tp_px) >= 0:
             outcome, exit_px = "tripled", tp_px
             break
+        if act and side * (favour - best) > 0:
+            best = favour
+            if side * (best / entry - 1) >= act:
+                new_sl = best * (1 - side * dist)
+                if side * (new_sl - sl_px) > 0:
+                    sl_px, trailing = new_sl, True
+                    if side * (adverse - sl_px) <= 0:          # same bar falls back to it
+                        outcome, exit_px = "trailed", sl_px
+                        break
     held_days = max((now - datetime.fromisoformat(pos["time"])).total_seconds() / 86400, 0.0)
     m = stake_multiple(side, entry, exit_px, lev)
     if m > 0:
@@ -77,7 +92,8 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     value = round(max(0.0, m) * pos["stake"], 2)
     return {"opened": pos["time"], "closed": now.isoformat(), "side": "long" if side > 0 else "short",
             "entry": round(entry, 2), "exit": round(exit_px, 2), "outcome": outcome if value > 0 else "wiped",
-            "stake": pos["stake"], "value": value, "pnl": round(value - pos["stake"], 2)}
+            "stake": pos["stake"], "value": value, "pnl": round(value - pos["stake"], 2),
+            "rule": "trail" if act else "fixed"}
 
 
 def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
@@ -93,7 +109,8 @@ def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
     side = signal(daily_closes, int(st["sma"]))
     entry = price * (1 + side * st["spread_bps"] / 2 / 10_000)
     st["open"] = {"time": now.isoformat(), "side": side, "entry": entry, "stake": st["stake"],
-                  "ounces": st["stake"] * st["leverage"] / entry}
+                  "ounces": st["stake"] * st["leverage"] / entry,
+                  "trail_activate": st.get("trail_activate"), "trail_distance": st.get("trail_distance")}
     out["opened"] = {**st["open"], "side": "long" if side > 0 else "short",
                      "take_profit": round(entry * (1 + side * (st["take_profit"] - 1) / st["leverage"]), 2),
                      "stop": round(entry * (1 - side / st["leverage"]), 2)}
@@ -109,6 +126,8 @@ def summary(st: dict, price: float | None = None) -> dict:
         open_val = round(stake_multiple(o["side"], o["entry"], price, st["leverage"]) * o["stake"], 2)
     return {"bankroll": st["bankroll"], "start": st["start"], "attempts": len(a),
             "tripled": sum(x["outcome"] == "tripled" for x in a),
+            "trailed": sum(x["outcome"] == "trailed" for x in a),
+            "won": sum(x["pnl"] > 0 for x in a),
             "wiped": sum(x["outcome"] == "wiped" for x in a),
             "closed_at_time": sum(x["outcome"] == "time" for x in a),
             "open": st["open"], "open_value_now": open_val, "price": price, "recent": a[-5:]}
@@ -136,14 +155,21 @@ def run_live(cfg: dict | None = None, now: datetime | None = None) -> dict:
     again: a second call on the same New York day does nothing."""
     from .data import fetch_bars, latest_price
     st = load(cfg=cfg)
+    for k, v in DEFAULTS.items():          # settings added in later versions
+        st.setdefault(k, v)
     why = due(st, now)
     if why:
         return {"skipped": why, "bankroll": st["bankroll"], "open": st["open"]}
     daily = fetch_bars(SYMBOL, range_="1y", interval="1d", use_cache=False)["close"]
     today = pd.Timestamp.now(tz="UTC").normalize()
     daily = daily[daily.index < today]              # completed daily bars only
-    hourly = fetch_bars(SYMBOL, range_="5d", interval="60m", use_cache=False)
-    out = cycle(st, daily, hourly, latest_price(SYMBOL))
+    try:
+        bars = fetch_bars(SYMBOL, range_="5d", interval="5m", use_cache=False)
+    except Exception:
+        bars = None
+    if bars is None or bars.empty:
+        bars = fetch_bars(SYMBOL, range_="5d", interval="60m", use_cache=False)
+    out = cycle(st, daily, bars, latest_price(SYMBOL))
     st["last_cycle"] = ny_day(now)[0]
     save(st)
     return out

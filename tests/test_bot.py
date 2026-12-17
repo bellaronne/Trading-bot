@@ -407,7 +407,7 @@ def test_gold_experiment_take_profit_and_stop():
     import pandas as pd
     from tradingbot import gold_x
     up = pd.Series([100.0] * 49 + [110.0])                     # above its 50-day average -> long
-    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0, "trail_activate": None})   # pre-v0.26 rule
     t0 = datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc)
     out = gold_x.cycle(st, up, _gold_hourly([]), 4000.0, t0)
     assert out["opened"]["side"] == "long" and out["opened"]["take_profit"] == 4080.0 and out["opened"]["stop"] == 3960.0
@@ -426,12 +426,37 @@ def test_gold_experiment_time_exit_with_costs():
     import pandas as pd
     from tradingbot import gold_x
     down = pd.Series([100.0] * 49 + [90.0])                    # below its average -> short
-    st = gold_x.new_state({"spread_bps": 0.0})
+    st = gold_x.new_state({"spread_bps": 0.0, "trail_activate": None})
     gold_x.cycle(st, down, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
     out = gold_x.cycle(st, down, _gold_hourly([[4010, 3990]]), 3996.0,
                        datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
     # short 0.1% in favour at 100x = +10%; minus 1 day of 2.5%/yr financing on 100x notional
     assert out["closed"]["outcome"] == "time" and abs(out["closed"]["value"] - 100 * (1.1 - 100 * 0.025 / 365)) < 0.02
+
+
+def test_gold_experiment_trailing_stop():
+    from datetime import datetime, timezone
+    import pandas as pd
+    from tradingbot import gold_x
+    up = pd.Series([100.0] * 49 + [110.0])                     # long
+    st = gold_x.new_state({"spread_bps": 0.0, "financing": 0.0})
+    gold_x.cycle(st, up, _gold_hourly([]), 4000.0, datetime(2026, 12, 15, 21, 50, tzinfo=timezone.utc))
+    assert st["open"]["trail_activate"] == 0.002
+    # +0.1%: trail not yet on; +0.5% best (4020): trail at 4015.98; next bar falls to 4010 -> trailed
+    bars = _gold_hourly([[4004, 3995], [4020, 4017], [4019, 4010]])
+    out = gold_x.cycle(st, up, bars, 3990.0, datetime(2026, 12, 16, 21, 50, tzinfo=timezone.utc))
+    c = out["closed"]
+    assert c["outcome"] == "trailed" and abs(c["exit"] - 4015.98) < 0.01 and c["pnl"] > 0
+    # never reaches +0.2%: no trail, closed at the market
+    bars = pd.DataFrame([[3996, 3985]], columns=["high", "low"],
+                        index=pd.DatetimeIndex([pd.Timestamp("2026-12-17 01:00", tz="UTC")]))
+    out = gold_x.cycle(st, up, bars, 3998.0, datetime(2026, 12, 17, 21, 50, tzinfo=timezone.utc))
+    assert out["closed"]["outcome"] == "time"
+    # a bar that sets a new best and falls back through the new trail counts as hit
+    bars = pd.DataFrame([[4040, 4000]], columns=["high", "low"],
+                        index=pd.DatetimeIndex([pd.Timestamp("2026-12-18 01:00", tz="UTC")]))
+    out = gold_x.cycle(st, up, bars, 4030.0, datetime(2026, 12, 18, 21, 50, tzinfo=timezone.utc))
+    assert out["closed"]["outcome"] == "trailed" and abs(out["closed"]["exit"] - 4040 * 0.999) < 0.01
 
 
 def _hourly(closes, start="2026-12-01 00:00", spread=0.5):
@@ -568,12 +593,13 @@ def test_scorecard_status_and_review_gate():
     corr = {"trades": [{"pnl": 1.0, "reason": "target", "market": "GC=F"}] * 12
                       + [{"pnl": -1.0, "reason": "stop", "market": "GC=F"}] * 28
                       + [{"pnl": -0.5, "reason": "rule change"}]}
-    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0}] * 3}
+    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail"}] * 3
+                      + [{"outcome": "tripled", "pnl": 200.0}]}                # pre-v0.26 attempt: not counted
     fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, corr, fvg)}
     wd = rows[("Corrector (weekdays)", "won")]
     assert wd["n"] == 40 and wd["live"] == 0.3 and wd["status"] == "review due"   # rule-change trade excluded
-    assert rows[("100x bot", "wiped")]["status"] == "too early"
+    assert rows[("100x bot", "wiped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
     assert rows[("Corrector (weekends, PAX Gold)", "won")]["n"] == 0
     f = rows[("Sweep + FVG bot", "won")]
     assert f["n"] == 60 and f["pnl"] > 0 and f["status"] == "ahead"              # 67% vs 38% (range 26-50%), profit: no review

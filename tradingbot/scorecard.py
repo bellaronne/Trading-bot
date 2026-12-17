@@ -14,15 +14,15 @@ import math
 
 # Expected rates, from the tests in the README changelog.
 EXPECT = {
-    "gold_x": {"tripled": (0.052, "v0.17: 20-year daily test, 5,031 days"),
-               "wiped": (0.227, "v0.17: 20-year daily test, 5,031 days")},
+    "gold_x": {"won": (0.81, "v0.26: trailing stop, 2.4-year hourly replay, 593 days (91% on 46 days of 5-minute bars)"),
+               "wiped": (0.16, "v0.26: trailing stop, 2.4-year hourly replay, 593 days")},
     "corrector_weekday": {"won": (0.60, "v0.19/v0.22: 2-year hourly replay (60% won with the Friday close)")},
     "corrector_weekend": {"won": (0.45, "v0.22: 2-year PAXG weekend replay, 206 trades")},
     "fvg": {"won": (0.42, "v0.24: last 30 days of 1-minute bars, opening hours only, 38 trades")},
 }
 MIN_N = {"gold_x": 20, "corrector_weekday": 20, "corrector_weekend": 8, "fvg": 20}
 # Review gates: (trades needed, what is checked)
-GATES = {"fvg": (60, "loss after 60 trades"), "corrector_weekend": (16, "loss after 16 weekend trades (about 8 weekends)"),
+GATES = {"gold_x": (40, "win rate or wipe-outs behind their range after 40 trailing-stop attempts"), "fvg": (60, "loss after 60 trades"), "corrector_weekend": (16, "loss after 16 weekend trades (about 8 weekends)"),
          "corrector_weekday": (40, "win rate behind its range after 40 trades")}
 NAMES = {"gold_x": "100x bot", "corrector_weekday": "Corrector (weekdays)",
          "corrector_weekend": "Corrector (weekends, PAX Gold)", "fvg": "Sweep + FVG bot"}
@@ -62,8 +62,8 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
 
 
 def build(gold_x: dict, corrector: dict, fvg: dict) -> list[dict]:
-    a = gold_x["attempts"]
-    rows = [_row("gold_x", "tripled", sum(x["outcome"] == "tripled" for x in a), len(a), sum(x["pnl"] for x in a)),
+    a = [x for x in gold_x["attempts"] if x.get("rule") == "trail"]    # attempts under the v0.26 rule
+    rows = [_row("gold_x", "won", sum(x["pnl"] > 0 for x in a), len(a), sum(x["pnl"] for x in a)),
             _row("gold_x", "wiped", sum(x["outcome"] == "wiped" for x in a), len(a), sum(x["pnl"] for x in a))]
     ct = [x for x in corrector["trades"] if x["reason"] not in ("rule change", "reverse")]   # current rule only
     for bot, sel in (("corrector_weekday", [x for x in ct if x.get("market", "GC=F") == "GC=F"]),
