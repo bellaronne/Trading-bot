@@ -611,3 +611,17 @@ def test_backtest_stats_curve_and_drop():
     assert row["trades"] == 3 and row["won"] == 2 and row["end"] == 85.0 and row["max_drawdown"] == -30.0
     assert [c["date"] for c in curve] == ["2026-01-01", "2026-01-02", "2026-01-05"]   # one point a day
     assert curve[1]["value"] == 80.0 and curve[0]["value"] == 100.0
+
+
+def test_fvg_trailing_stop_in_r_units():
+    from tradingbot import gold_fvg as f
+    st = f.new_state({"trail_activate_r": 1.0, "trail_distance_r": 0.5})
+    p = {"side": 1, "entry": 100.0, "stop": 98.0, "target": 104.0, "risk": 2.0}
+    assert f._trail(st, p, 101.5, 100.5) is False and p["stop"] == 98.0          # +0.75R: not yet
+    assert f._trail(st, p, 102.5, 101.9) is False and p["stop"] == 101.5         # +1.25R: stop to best - 1R... 0.5R = 1.0
+    assert p["trailing"] is True
+    assert f._trail(st, p, 102.0, 101.0) is False and p["stop"] == 101.5         # never loosens
+    assert f._trail(st, p, 103.0, 101.9) is True and p["stop"] == 102.0          # new best, same minute falls back
+    off = f.new_state()
+    q = {"side": -1, "entry": 100.0, "stop": 102.0, "target": 96.0}
+    assert f._trail(off, q, 100.0, 95.0) is False and q["stop"] == 102.0         # off by default

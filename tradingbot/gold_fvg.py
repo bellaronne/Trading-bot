@@ -34,7 +34,7 @@ STATE = Path("state/gold_fvg.json")
 DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_gap_atr": 0.5,
             "wait_fvg": 60, "wait_fill": 30, "max_bars": 240, "session": [7, 16],
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
-            "spread_bps": 2.0, "financing": 0.025}
+            "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -184,18 +184,20 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             p["bars"] += 1
             d = p["side"]
             if (L[i] <= p["stop"]) if d > 0 else (H[i] >= p["stop"]):
-                ev.append(_close(st, p["stop"], t, "stop"))
+                ev.append(_close(st, p["stop"], t, "trailed" if p.get("trailing") else "stop"))
             elif p["bars"] > 1 and ((H[i] >= p["target"]) if d > 0 else (L[i] <= p["target"])):
                 ev.append(_close(st, p["target"], t, "target"))
             elif p["bars"] >= st["max_bars"]:
                 ev.append(_close(st, float(C[i]), t, "time"))
+            elif _trail(st, p, float(H[i]), float(L[i])):
+                ev.append(_close(st, p["stop"], t, "trailed"))   # same minute fell back to the new stop
         elif su and su["stage"] == "order":
             su["bars"] += 1
             d, e = su["side"], su["entry"]
             if (L[i] <= e) if d > 0 else (H[i] >= e):
                 notional = min(st["risk"] * st["cash"] / (abs(e - su["stop"]) / e), st["max_leverage"] * st["cash"])
                 st["pos"] = {"side": d, "entry": e, "stop": su["stop"], "target": su["target"], "time": t,
-                             "notional": notional, "bars": 1, "level": su["level"]}
+                             "notional": notional, "bars": 1, "level": su["level"], "risk": abs(e - su["stop"])}
                 st["cash"] = round(st["cash"] - notional * st["spread_bps"] / 10_000, 4)
                 st["setup"] = None
                 ev.append({"filled": t, "side": "long" if d > 0 else "short", "entry": round(e, 2),
@@ -224,6 +226,25 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
                 st["setup"] = None
         st["last_bar"] = t
     return {"bars": max(0, len(idx) - max(start, 2)), "events": ev}
+
+
+def _trail(st: dict, p: dict, high: float, low: float) -> bool:
+    """Trailing stop (v0.31): once the best price is trail_activate_r x the risk in our favour,
+    the stop follows it trail_distance_r x the risk behind (it only tightens). Returns True when
+    the same minute already fell back through the new stop (conservative)."""
+    act, dist = st.get("trail_activate_r"), st.get("trail_distance_r")
+    if not act or not dist:
+        return False
+    d, risk = p["side"], p.get("risk") or abs(p["target"] - p["entry"]) / st["rr"]
+    best = max(p.get("best", p["entry"]), high) if d > 0 else min(p.get("best", p["entry"]), low)
+    p["best"] = best
+    if d * (best - p["entry"]) < act * risk:
+        return False
+    new = best - d * dist * risk
+    if d * (new - p["stop"]) <= 0:
+        return False
+    p["stop"], p["trailing"] = new, True
+    return (low <= new) if d > 0 else (high >= new)
 
 
 def equity(st: dict, price: float | None) -> float:
