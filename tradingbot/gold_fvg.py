@@ -16,6 +16,10 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    out after 4 hours otherwise. The stop is assumed first when one minute touches both.
 4. Size: risk 2% of the bankroll to the stop, at most 5x leverage. Costs 2 bp per fill and
    2.5%/yr financing.
+5. Trend filter (v0.32, `bias: "sma5"`): a sweep is taken only in the direction of the daily
+   trend: long when the last completed New York day closed above its 5-day average, short
+   below. Optional and off: a trailing stop (v0.31), mid-gap entries, other stop buffers and
+   a subset of levels (`trail_*`, `entry_frac`, `stop_buffer`, `levels`).
 
 Yahoo keeps only about 30 days of 1-minute gold bars, so the test sample is small (see the
 README changelog). An earlier hourly version (v0.20) lost money over 2.4 years.
@@ -34,7 +38,8 @@ STATE = Path("state/gold_fvg.json")
 DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_gap_atr": 0.5,
             "wait_fvg": 60, "wait_fill": 30, "max_bars": 240, "session": [7, 16],
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
-            "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None}
+            "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
+            "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -95,9 +100,11 @@ def levels(h: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"pdh": pdh, "pdl": pdl, "ah": ah, "al": al, "sh": sh, "sl": sl, "rng": rng}, index=h.index)
 
 
-def _sweep(bar, lv) -> tuple[int, float, str] | None:
+def _sweep(bar, lv, allowed=None) -> tuple[int, float, str] | None:
     """(direction to trade, sweep extreme, level name) or None."""
     for name, hi_k, lo_k in (("previous day", "pdh", "pdl"), ("Asian range", "ah", "al"), ("swing", "sh", "sl")):
+        if allowed and name not in allowed:
+            continue
         hi, lo = lv[hi_k], lv[lo_k]
         if pd.notna(hi) and bar["high"] > hi and bar["close"] < hi:
             return -1, float(bar["high"]), f"{name} high"
@@ -132,14 +139,29 @@ def in_windows(ts: pd.Timestamp, windows) -> bool:
     return False
 
 
-def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None) -> list[dict]:
+def daily_bias(m15: pd.DataFrame, kind: str | None) -> pd.Series:
+    """Higher-timeframe bias known at each 15-minute bar (+1 up, -1 down, 0 none), from
+    completed New York days (17:00 roll): "smaN" = the last day's close vs its N-day average."""
+    if not kind:
+        return pd.Series(0, index=m15.index)
+    n = int(kind[3:])
+    day = pd.Index((m15.index.tz_convert("America/New_York") + pd.Timedelta(hours=7)).date)
+    close = m15["close"].groupby(day).last()
+    sig = np.sign(close - close.rolling(n).mean()).shift(1)        # yesterday's, known today
+    return pd.Series(sig.reindex(day).fillna(0).to_numpy(), index=m15.index)
+
+
+def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=None) -> list[dict]:
     """Sweeps on completed 15-minute bars, each with the time it becomes known (bar close)."""
     lv = levels(m15)
+    b = daily_bias(m15, bias)
     out = []
     for ts, bar in m15.iterrows():
         if not (session[0] <= ts.hour <= session[1]) or not in_windows(ts, windows):
             continue
-        sw = _sweep(bar, lv.loc[ts])
+        sw = _sweep(bar, lv.loc[ts], allowed)
+        if sw and bias and sw[0] != b.loc[ts]:
+            continue
         if sw:
             out.append({"known": ts + pd.Timedelta(minutes=15), "side": sw[0], "extreme": sw[1], "level": sw[2],
                         "bar": ts.isoformat()})
@@ -159,7 +181,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
     m1, m15 = _completed(m1, 1, now), _completed(m15, 15, now)
     if len(m1) < 70 or len(m15) < 30:
         return {"bars": 0, "events": []}
-    events = sweeps(m15, st["session"], st.get("windows"))
+    events = sweeps(m15, st["session"], st.get("windows"), st.get("bias"), st.get("levels"))
     rng = (m1["high"] - m1["low"]).rolling(60).mean()
     H, L, C = m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
     idx = m1.index
@@ -214,8 +236,10 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             r = rng.iloc[i]
             gap = (L[i] - H[i - 2]) if d > 0 else (L[i - 2] - H[i])
             if pd.notna(r) and gap > 0 and gap >= st["min_gap_atr"] * r:
-                e = float(L[i]) if d > 0 else float(H[i])
-                stop = su["extreme"] - r if d > 0 else su["extreme"] + r
+                near = float(L[i]) if d > 0 else float(H[i])
+                e = near - d * st.get("entry_frac", 0.0) * gap      # 0 = near edge, 0.5 = middle of the gap
+                buf = st.get("stop_buffer", 1.0) * r
+                stop = su["extreme"] - buf if d > 0 else su["extreme"] + buf
                 risk = abs(e - stop)
                 if 0 < risk / e <= 0.02:
                     st["setup"] = {"stage": "order", "side": d, "entry": e, "stop": stop, "target": e + d * st["rr"] * risk,

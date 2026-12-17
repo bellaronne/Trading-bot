@@ -625,3 +625,15 @@ def test_fvg_trailing_stop_in_r_units():
     off = f.new_state()
     q = {"side": -1, "entry": 100.0, "stop": 102.0, "target": 96.0}
     assert f._trail(off, q, 100.0, 95.0) is False and q["stop"] == 102.0         # off by default
+
+
+def test_fvg_trend_filter_bias():
+    from tradingbot import gold_fvg as f
+    idx = pd.date_range("2026-11-01 22:00", periods=96 * 9, freq="15min", tz="UTC")
+    up = pd.Series(np.linspace(100, 130, len(idx)), index=idx)
+    m15 = pd.DataFrame({"open": up, "high": up + 0.2, "low": up - 0.2, "close": up, "volume": 1.0})
+    b = f.daily_bias(m15, "sma5")
+    assert b.iloc[-1] == 1 and b.iloc[0] == 0                   # rising: long only; no bias before 5 days
+    assert (f.daily_bias(m15, None) == 0).all()
+    down = m15.copy(); down[["open", "high", "low", "close"]] = 260 - down[["open", "high", "low", "close"]]
+    assert f.daily_bias(down, "sma5").iloc[-1] == -1

@@ -85,11 +85,16 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict 
     return out
 
 
-def fvg_replay(m1: pd.DataFrame, m15: pd.DataFrame) -> dict:
+def fvg_replay(m1: pd.DataFrame, m15: pd.DataFrame, overrides: dict | None = None, minutes: int = 1) -> dict:
+    """Replay the sweep + FVG bot. With 5-minute bars as the entry layer (minutes=5) the waits
+    and the holding limit are converted from minutes to bars."""
     from . import gold_fvg as f
-    st = f.new_state(_cfg("gold_fvg"))
-    st["last_bar"] = (m1.index[0] + pd.Timedelta(minutes=60)).isoformat()   # warm-up for the 60-bar range
-    f.step(st, m1, m15, (m1.index[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
+    cfg = {**_cfg("gold_fvg"), **(overrides or {})}
+    if minutes != 1:
+        cfg.update({k: int(cfg.get(k, f.DEFAULTS[k])) // minutes for k in ("wait_fvg", "wait_fill", "max_bars")})
+    st = f.new_state(cfg)
+    st["last_bar"] = (m1.index[0] + pd.Timedelta(hours=6)).isoformat()      # warm-up for the 60-bar range
+    f.step(st, m1, m15, (m1.index[-1] + pd.Timedelta(minutes=minutes)).to_pydatetime())
     return st
 
 
@@ -125,14 +130,20 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
         curves += c
 
     m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
-    m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="1mo", interval="15m", use_cache=False))
-    st = fvg_replay(m1, m15)
-    t = st["trades"]
-    row, c = _stats("Sweep + FVG bot", "London and New York openings (live)", [x["pnl"] for x in t],
-                    [x["closed"][:10] for x in t], st["start"],
-                    "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go.")
-    summary.append(row)
-    curves += c
+    m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
+    m5 = fetch_bars("GC=F", range_="60d", interval="5m", use_cache=False)
+    for bars, mins, over, name, note in (
+            (m1, 1, {}, "Live: trend filter, 1-minute entries",
+             "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go."),
+            (m1, 1, {"bias": None}, "v0.24: no trend filter, 1-minute entries", "The rule before v0.32."),
+            (m5, 5, {}, "Live rule on 5-minute entries (60 days)",
+             "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
+            (m5, 5, {"bias": None}, "v0.24 rule on 5-minute entries (60 days)", "The rule before v0.32, 5-minute bars.")):
+        st = fvg_replay(bars, m15, over, mins)
+        t = st["trades"]
+        row, c = _stats("Sweep + FVG bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"], note)
+        summary.append(row)
+        curves += c
 
     src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, archived GC=F 1-minute)."
     _write("bt_summary", summary, src)

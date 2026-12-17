@@ -16,7 +16,7 @@ import math
 EXPECT = {
     "gold_x": {"won": (0.73, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days"),
                "wiped": (0.21, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days")},
-    "fvg": {"won": (0.42, "v0.24: last 30 days of 1-minute bars, opening hours only, 38 trades")},
+    "fvg": {"won": (0.46, "v0.32: trend filter; 1-minute test 20 trades (60% won), 60-day 5-minute test 17 trades (29%)")},
 }
 GOLD_X_TRAIL, GOLD_X_DIRECTION = 0.003, "overnight"    # the 100x rule the expected rates belong to (v0.30)
 MIN_N = {"gold_x": 20, "fvg": 20}
