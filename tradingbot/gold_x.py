@@ -114,15 +114,37 @@ def summary(st: dict, price: float | None = None) -> dict:
             "open": st["open"], "open_value_now": open_val, "price": price, "recent": a[-5:]}
 
 
-def run_live(cfg: dict | None = None) -> dict:
-    """Fetch prices and run one cycle against state/gold_experiment.json."""
+def ny_day(now: datetime | None = None) -> tuple[str, int]:
+    """New York date (YYYY-MM-DD) and weekday (Mon=0) for `now`."""
+    t = pd.Timestamp(now or datetime.now(timezone.utc)).tz_convert("America/New_York")
+    return t.date().isoformat(), t.weekday()
+
+
+def due(st: dict, now: datetime | None = None) -> str | None:
+    """Why today's cycle must not run (None = it should run): one attempt per New York
+    weekday; gold is shut from Friday 17:00 to Sunday 18:00 New York."""
+    day, wd = ny_day(now)
+    if wd >= 5:
+        return "weekend: gold is closed, Friday's attempt is settled on Monday"
+    if st.get("last_cycle") == day:
+        return f"today's attempt already opened ({day})"
+    return None
+
+
+def run_live(cfg: dict | None = None, now: datetime | None = None) -> dict:
+    """Fetch prices and run one cycle against state/gold_experiment.json. Safe to call
+    again: a second call on the same New York day does nothing."""
     from .data import fetch_bars, latest_price
     st = load(cfg=cfg)
+    why = due(st, now)
+    if why:
+        return {"skipped": why, "bankroll": st["bankroll"], "open": st["open"]}
     daily = fetch_bars(SYMBOL, range_="1y", interval="1d", use_cache=False)["close"]
     today = pd.Timestamp.now(tz="UTC").normalize()
     daily = daily[daily.index < today]              # completed daily bars only
     hourly = fetch_bars(SYMBOL, range_="5d", interval="60m", use_cache=False)
     out = cycle(st, daily, hourly, latest_price(SYMBOL))
+    st["last_cycle"] = ny_day(now)[0]
     save(st)
     return out
 

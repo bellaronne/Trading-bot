@@ -20,10 +20,17 @@ def fetch_bars(symbol: str, range_: str = "5y", interval: str = "1d",
     if use_cache and cache.exists() and time.time() - cache.stat().st_mtime < max_age_s:
         return pd.read_csv(cache, index_col=0, parse_dates=True)
 
-    resp = requests.get(_URL.format(symbol=symbol), headers=_HEADERS, timeout=20,
-                        params={"range": range_, "interval": interval,
-                                "includeAdjustedClose": "true"})
-    resp.raise_for_status()
+    for attempt in range(4):                    # Yahoo hiccups should not skip a day's trade
+        try:
+            resp = requests.get(_URL.format(symbol=symbol), headers=_HEADERS, timeout=20,
+                                params={"range": range_, "interval": interval,
+                                        "includeAdjustedClose": "true"})
+            resp.raise_for_status()
+            break
+        except requests.RequestException:
+            if attempt == 3:
+                raise
+            time.sleep(5 * 2 ** attempt)
     result = resp.json()["chart"]["result"]
     if not result:
         raise ValueError(f"no data for {symbol}")

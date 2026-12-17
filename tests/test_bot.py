@@ -522,3 +522,16 @@ def test_gold_fvg_15m_sweep_then_1m_gap_entry():
     assert t["stop"] < 99.0 and t["reason"] == "target"
     assert abs(t["pnl"] - 0.02 * 100 * 2) < 0.05                # 2% risk, 2R target
     assert g.step(st, m1, m15, (i1[-1] + pd.Timedelta(minutes=1)).to_pydatetime())["events"] == []
+
+
+def test_gold_experiment_runs_once_per_new_york_weekday():
+    from datetime import datetime, timezone
+    from tradingbot import gold_x
+    st = gold_x.new_state()
+    thu = datetime(2026, 12, 17, 21, 50, tzinfo=timezone.utc)          # 16:50 New York
+    assert gold_x.due(st, thu) is None
+    st["last_cycle"] = "2026-12-17"
+    assert "already" in gold_x.due(st, thu)
+    assert gold_x.due(st, datetime(2026, 12, 18, 3, 0, tzinfo=timezone.utc)) is not None   # still Thu in NY
+    assert gold_x.due(st, datetime(2026, 12, 18, 21, 50, tzinfo=timezone.utc)) is None     # Friday
+    assert "weekend" in gold_x.due(st, datetime(2026, 12, 19, 21, 50, tzinfo=timezone.utc))
