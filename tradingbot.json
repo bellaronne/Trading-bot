@@ -61,23 +61,6 @@
     "trail_distance": 0.001,
     "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). v0.26 trailing stop (owner: go for wins): once gold is +0.2% our way the stop follows the best price 0.1% behind. 2.4-year replay: won 81%, wiped 16%, average win +$28."
   },
-  "gold_corrector": {
-    "start": 100.0,
-    "leverage": 3.0,
-    "fast": 6,
-    "slow": 15,
-    "spread_bps": 2.0,
-    "financing": 0.025,
-    "note": "Gold corrector bot in the sim (owner requests 2026-12-16/17): one trade a day at 07:00 UTC in the 6/15-hour EMA direction, take profit 2x / stop 3x the average hourly range, else out after 22 bars, 3x. 2.4y hourly test: 62% of trades won, $100 -> ~$250, worst fall -42%. Weekends (owner request 2026-12-17): trades PAX Gold (PAXG-USD) from Friday 17:00 to Sunday 18:00 New York at 5 bp a fill; in a 2-year test the weekend trades won 45% and cut $164 to $86. Set weekend to false to stop.",
-    "entry_hour_utc": 7,
-    "tp_atr": 2.0,
-    "sl_atr": 3.0,
-    "max_bars": 22,
-    "atr_bars": 24,
-    "weekend": true,
-    "weekend_symbol": "PAXG-USD",
-    "weekend_spread_bps": 5.0
-  },
   "gold_fvg": {
     "start": 100.0,
     "risk": 0.02,

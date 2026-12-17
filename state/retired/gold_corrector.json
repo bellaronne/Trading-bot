@@ -5,19 +5,8 @@
   "slow": 15,
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 99.6063,
-  "pos": {
-    "side": 1,
-    "entry": 3699.60009765625,
-    "time": "2026-12-17T07:00:00+00:00",
-    "notional": 298.9983,
-    "bars": 10,
-    "inst": "GC=F",
-    "bps": 2.0,
-    "last_px": 3728.199951171875,
-    "take_profit": 3731.0417073567705,
-    "stop": 3652.4376831054688
-  },
+  "cash": 101.5083,
+  "pos": null,
   "last_bar": "2026-12-17T17:00:00+00:00",
   "trades": [
     {
@@ -30,6 +19,18 @@
       "pnl": -0.27,
       "reason": "rule change",
       "equity_after": 99.67
+    },
+    {
+      "opened": "2026-12-17T07:00:00+00:00",
+      "closed": "2026-12-17T18:57:36.272909+00:00",
+      "side": "long",
+      "entry": 3699.6,
+      "exit": 3724.0,
+      "notional": 299.0,
+      "pnl": 1.9,
+      "reason": "retired",
+      "equity_after": 101.51,
+      "market": "GC=F"
     }
   ],
   "stopped": false,
@@ -40,5 +41,9 @@
   "atr_bars": 24,
   "weekend": true,
   "weekend_symbol": "PAXG-USD",
-  "weekend_spread_bps": 5.0
+  "weekend_spread_bps": 5.0,
+  "retired": {
+    "at": "2026-12-17T18:57:36.273080+00:00",
+    "why": "owner request 2026-12-17: remove the corrector altogether"
+  }
 }

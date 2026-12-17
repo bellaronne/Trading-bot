@@ -153,53 +153,16 @@ def export_gold():
            "gold_x.backtest on 20 years of GC=F daily bars: entry at the open, out at the close, stop assumed first when a day touches both; avg_result = average end value of a $100 stake after costs.")
 
 
-def export_corrector():
-    """The gold corrector bot (owner request 2026-12-16), plus both gold bots together."""
-    from .data import latest_price
-    from .gold_corrector import SYMBOL, equity, load
-    from .events import in_window
-    from .gold_fvg import equity as fvg_equity, load as load_fvg
-    from .gold_x import load as load_x, stake_multiple
-    st, gx, fv = load(), load_x(), load_fvg()
-    px = latest_price(SYMBOL)
-    wpx = latest_price(st.get("weekend_symbol", "PAXG-USD")) if st.get("weekend") else None
-    eq, t, p = equity(st, px, wpx), st["trades"], st["pos"]
-    wk = [x for x in t if x.get("market", "GC=F") != "GC=F"]
-    o = gx["open"]
-    x_now = gx["bankroll"] + ((stake_multiple(o["side"], o["entry"], px, gx["leverage"]) - 1) * o["stake"] if o else 0.0)
-    _write("corrector_summary", [{
-        "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
-        "wins": sum(x["pnl"] > 0 for x in t), "losses": sum(x["pnl"] <= 0 for x in t),
-        "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
-        "since": p["time"] if p else None, "take_profit": p.get("take_profit") if p else None,
-        "stop": p.get("stop") if p else None, "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
-        "leverage": st["leverage"], "stopped": st["stopped"],
-        "market": p.get("inst", "GC=F") if p else None, "weekend_on": bool(st.get("weekend")),
-        "weekend_trades": len(wk), "weekend_wins": sum(x["pnl"] > 0 for x in wk),
-        "weekend_pnl": sum(x["pnl"] for x in wk),
-        "gold_price": px, "x_bankroll_now": x_now, "fvg_equity": fvg_equity(fv, px),
-        "combined": eq + x_now + fvg_equity(fv, px), "combined_start": st["start"] + gx["start"] + fv["start"], "as_of": NOW}],
-        "state/gold_corrector.json, state/gold_experiment.json and state/gold_fvg.json with the latest GC=F price. combined = the three gold bots: corrector equity + the 100x bot's bankroll_now + the sweep + FVG bot's equity.")
-    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")} | {"market": x.get("market", "GC=F"), "release": in_window(x["opened"], x["closed"])}
-                                for x in t[-60:]],
-           "The corrector bot's last 60 closed trades from state/gold_corrector.json (a reversal closes one trade and opens the next).")
-    pts = {}
-    first = t[0]["opened"] if t else (p["time"] if p else NOW)
-    pts[first[:10]] = st["start"]
-    for x in t:
-        pts[x["closed"][:10]] = x["equity_after"]
-    pts[NOW[:10]] = eq
-    _write("corrector_equity", [{"date": d, "equity": v} for d, v in sorted(pts.items())],
-           "Corrector equity at the last closed trade of each day, plus now with the open position marked to market.")
-
-
 def export_fvg():
     """The gold liquidity sweep + fair value gap bot (owner request 2026-12-17)."""
     from .data import latest_price
     from .events import in_window
     from .gold_fvg import SYMBOL, equity, load
-    st = load()
+    from .gold_x import load as load_x, stake_multiple
+    st, gx = load(), load_x()
     px = latest_price(SYMBOL)
+    o = gx["open"]
+    x_now = gx["bankroll"] + ((stake_multiple(o["side"], o["entry"], px, gx["leverage"]) - 1) * o["stake"] if o else 0.0)
     eq, t, p, su = equity(st, px), st["trades"], st["pos"], st["setup"]
     _write("fvg_summary", [{
         "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
@@ -208,34 +171,30 @@ def export_fvg():
         "stop": p["stop"] if p else None, "target": p["target"] if p else None, "level": p["level"] if p else None,
         "waiting": (f"{su['level']} swept, waiting for a gap" if su["stage"] == "swept"
                     else f"order at {su['entry']:.2f} after a {su['level']} sweep") if su else None,
-        "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
-        "state/gold_fvg.json with the latest GC=F price.")
+        "gold_price": px, "stopped": st["stopped"], "x_bankroll_now": x_now,
+        "combined": eq + x_now, "combined_start": st["start"] + gx["start"], "as_of": NOW}],
+        "state/gold_fvg.json and state/gold_experiment.json with the latest GC=F price. combined = both gold bots: the 100x bot's bankroll_now + the sweep + FVG bot's equity.")
     _write("fvg_trades", [{k: x[k] for k in ("opened", "closed", "side", "level", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")} | {"release": in_window(x["opened"], x["closed"])}
                           for x in t[-60:]], "The sweep + FVG bot's last 60 closed trades.")
 
 
 def export_exposure():
-    """Gold held by the three gold bots together, and the corrector vs the 100x bot."""
+    """Gold held by the gold bots together."""
     from .data import latest_price
-    from .exposure import corrector_vs_x, snapshot
-    from .gold_corrector import load as load_c
+    from .exposure import snapshot
     from .gold_fvg import load as load_f
     from .gold_x import SYMBOL, load as load_x
-    gx, c, f = load_x(), load_c(), load_f()
-    wpx = latest_price(c.get("weekend_symbol", "PAXG-USD")) if c.get("weekend") else None
-    rows = snapshot(gx, c, f, latest_price(SYMBOL), wpx)
-    rows[-1].update(corrector_vs_x(gx, c))
+    rows = snapshot(load_x(), load_f(), latest_price(SYMBOL))
     _write("exposure", rows, "tradingbot/exposure.py: each gold bot's open position in dollars of gold (+ long, - short), "
-           "the net and gross total, and (total row) how often the corrector's trades were opposite the 100x bot.")
+           "and the net and gross total.")
 
 
 def export_scorecard():
     """Live results vs each gold bot's test (owner request 2026-12-17)."""
-    from .gold_corrector import load as load_c
     from .gold_fvg import load as load_f
     from .gold_x import load as load_x
     from .scorecard import build
-    _write("scorecard", build(load_x(), load_c(), load_f()),
+    _write("scorecard", build(load_x(), load_f()),
            "tradingbot/scorecard.py: expected rates from each bot's test; low/high = the 95% range a live rate should fall in by chance for n trades; status too early / on track / behind / ahead / review due.")
 
 
@@ -245,7 +204,6 @@ def main():
     export_backtests()
     export_alpaca()
     export_gold()
-    export_corrector()
     export_fvg()
     export_scorecard()
     export_exposure()

@@ -3,8 +3,6 @@
 
 - 100x bot: every weekday's 16:50 New York attempt on 2 years of hourly gold
   futures bars, settled with gold_x.settle, with and without the v0.26 trailing stop;
-- corrector: gold_corrector.step on 2 years of hourly bars, weekdays only and with
-  PAX Gold weekends (the live setting);
 - sweep + FVG bot: gold_fvg.step on the archived 1-minute bars (state/archive) plus
   fresh 15-minute bars.
 
@@ -80,17 +78,6 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, trail: bool) -> 
     return out
 
 
-def corrector_replay(hourly: pd.DataFrame, weekend: pd.DataFrame | None) -> dict:
-    from . import gold_corrector as g
-    st = g.new_state({**_cfg("gold_corrector"), "weekend": weekend is not None})
-    st["last_bar"] = (hourly.index[0] - pd.Timedelta(hours=1)).isoformat()
-    now = hourly.index[-1] + pd.Timedelta(hours=1)
-    if weekend is not None:
-        now = max(now, weekend.index[-1] + pd.Timedelta(hours=1))
-    g.step(st, hourly, now.to_pydatetime(), weekend=weekend)
-    return st
-
-
 def fvg_replay(m1: pd.DataFrame, m15: pd.DataFrame) -> dict:
     from . import gold_fvg as f
     st = f.new_state(_cfg("gold_fvg"))
@@ -112,8 +99,6 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     from .data import fetch_bars
     hourly = fetch_bars("GC=F", range_="730d", interval="60m", use_cache=False)
     daily = fetch_bars("GC=F", range_="5y", interval="1d", use_cache=False)["close"]
-    pax = fetch_bars(_cfg("gold_corrector").get("weekend_symbol", "PAXG-USD"), range_="730d", interval="60m",
-                     use_cache=False)
     summary, curves = [], []
 
     for trail, name in ((True, "Trailing stop (live since v0.26)"), (False, "Old rule: no trailing stop")):
@@ -129,15 +114,6 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
         summary.append(row)
         curves += c
 
-    for wk, name in ((pax, "Weekdays + PAX Gold weekends (live)"), (None, "Weekdays only")):
-        st = corrector_replay(hourly, wk)
-        t = [x for x in st["trades"]]
-        row, c = _stats("Corrector", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"],
-                        "Its own $100 at 3x, one trade a day at 07:00 UTC; the bot's balance carries over.")
-        row["weekend_trades"] = sum(x.get("market", "GC=F") != "GC=F" for x in t)
-        summary.append(row)
-        curves += c
-
     m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="1mo", interval="15m", use_cache=False))
     st = fvg_replay(m1, m15)
@@ -148,7 +124,7 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     summary.append(row)
     curves += c
 
-    src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, PAXG-USD hourly, archived GC=F 1-minute)."
+    src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, archived GC=F 1-minute)."
     _write("bt_summary", summary, src)
     _write("bt_curves", curves, src)
     return summary

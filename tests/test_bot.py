@@ -474,52 +474,6 @@ def _corr_hourly(closes, start="2026-12-01 00:00", spread=0.5, highs=None, lows=
     return h
 
 
-def test_gold_corrector_one_trade_a_day_hits_target():
-    from tradingbot import gold_corrector as g
-    closes = [100.0 + 0.1 * i for i in range(40)]            # steady rise: EMA signal long
-    h = _corr_hourly(closes, start="2026-12-01 00:00")
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
-    st["last_bar"] = h.index[5].isoformat()
-    now = (h.index[-1] + pd.Timedelta(minutes=30)).to_pydatetime()   # last bar still forming
-    out = g.step(st, h, now)
-    assert st["last_bar"] == h.index[-2].isoformat()
-    assert [o["time"][:13] for o in out["opened"]] == ["2026-12-01T07", "2026-12-02T07"]   # one a day, 07:00 UTC
-    o = out["opened"][0]
-    assert o["side"] == "long" and o["take_profit"] > o["price"] > o["stop"]
-    rng = 1.0 / 100.7                                               # (high-low)/close at 07:00
-    assert abs(o["take_profit"] - 100.7 * (1 + 2 * rng)) < 0.01
-    assert st["trades"][0]["reason"] == "target"                    # +2 ranges reached at ~102.7
-    assert abs(st["trades"][0]["pnl"] - 300 * 2 * rng) < 0.05
-    assert st["pos"]["side"] == 1 and g.step(st, h, now)["bars"] == 0   # day 2 still open; replay is idempotent
-
-
-def test_gold_corrector_stop_first_and_time_exit():
-    from tradingbot import gold_corrector as g
-    closes = [100.0 + 0.01 * i for i in range(8)] + [100.07] * 30
-    h = _corr_hourly(closes, spread=0.05, highs={8: 200.0}, lows={8: 99.0})
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
-    st["last_bar"] = h.index[2].isoformat()
-    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
-    assert st["trades"][0]["reason"] == "stop"                      # one bar touched both: stop first
-    h2 = _corr_hourly(closes, spread=0.05)
-    st2 = g.new_state({"spread_bps": 0.0, "financing": 0.0, "atr_bars": 3})
-    st2["last_bar"] = h2.index[2].isoformat()
-    g.step(st2, h2, (h2.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
-    assert st2["trades"][0]["reason"] == "time"
-    assert (pd.Timestamp(st2["trades"][0]["closed"]) - pd.Timestamp(st2["trades"][0]["opened"])) == pd.Timedelta(hours=22)
-
-
-def test_gold_corrector_closes_old_always_in_position():
-    from tradingbot import gold_corrector as g
-    h = _corr_hourly([100.0] * 30, start="2026-12-01 10:00")
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
-    st["pos"] = {"side": -1, "entry": 101.0, "time": "2026-12-01T09:00:00+00:00", "notional": 300.0}
-    st["last_bar"] = "2026-12-01T09:00:00+00:00"
-    g.step(st, h, (h.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
-    t = st["trades"][0]
-    assert t["reason"] == "rule change" and t["closed"].startswith("2026-12-01T10") and t["pnl"] > 0
-
-
 def test_gold_fvg_15m_sweep_then_1m_gap_entry():
     from tradingbot import gold_fvg as g
     # 15-minute layer: flat at 100 since the day before, then the 10:00 UTC bar sweeps the lows
@@ -562,45 +516,19 @@ def test_gold_experiment_runs_once_per_new_york_weekday():
     assert "weekend" in gold_x.due(st, datetime(2026, 12, 19, 21, 50, tzinfo=timezone.utc))
 
 
-def test_gold_corrector_weekend_trades_weekend_symbol_and_closes_at_the_edges():
-    from tradingbot import gold_corrector as g
-    # Thu 2026-12-17 00:00 UTC to Mon 2026-12-21 12:00 UTC, steady rise in both markets
-    idx = pd.date_range("2026-12-15 00:00", "2026-12-21 12:00", freq="h", tz="UTC")
-    base = pd.Series(np.linspace(100, 110, len(idx)), index=idx)
-    def frame(px, spread):
-        return pd.DataFrame({"open": px, "high": px + spread, "low": px - spread, "close": px, "volume": 1.0})
-    gc = frame(base, 0.5)
-    gc = gc[~gc.index.map(g.in_weekend).to_numpy(dtype=bool)]           # futures shut at the weekend
-    pax = frame(base - 0.3, 0.05)                                        # token trades 24/7
-    st = g.new_state({"weekend": True, "spread_bps": 0.0, "weekend_spread_bps": 0.0, "financing": 0.0,
-                      "atr_bars": 3, "tp_atr": 50.0, "sl_atr": 50.0, "max_bars": 22})
-    st["last_bar"] = "2026-12-18T06:00:00+00:00"
-    out = g.step(st, gc, (idx[-1] + pd.Timedelta(hours=1)).to_pydatetime(), weekend=pax)
-    opened = [(o["time"][:13], o["market"]) for o in out["opened"]]
-    assert opened == [("2026-12-18T07", "GC=F"), ("2026-12-19T07", "PAXG-USD"),
-                      ("2026-12-20T07", "PAXG-USD"), ("2026-12-21T07", "GC=F")]
-    reasons = [(c["closed"][:13], c["reason"]) for c in out["closed"]]
-    assert reasons[0] == ("2026-12-18T21", "weekend close")              # Friday 16:00 New York bar
-    assert reasons[1] == ("2026-12-20T05", "time")                       # Saturday: 22 bars, before Sunday 07:00
-    assert ("2026-12-20T22", "weekend end") in reasons                   # Sunday 17:00 New York bar
-    assert all(c["market"] == "PAXG-USD" for c in out["closed"][1:3])
-
-
 def test_scorecard_status_and_review_gate():
     from tradingbot import scorecard as sc
     lo, hi = sc.band(0.6, 100)
     assert abs(lo - 0.504) < 0.001 and abs(hi - 0.696) < 0.001
-    corr = {"trades": [{"pnl": 1.0, "reason": "target", "market": "GC=F"}] * 12
-                      + [{"pnl": -1.0, "reason": "stop", "market": "GC=F"}] * 28
-                      + [{"pnl": -0.5, "reason": "rule change"}]}
     gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail"}] * 3
                       + [{"outcome": "tripled", "pnl": 200.0}]}                # pre-v0.26 attempt: not counted
     fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
-    rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, corr, fvg)}
-    wd = rows[("Corrector (weekdays)", "won")]
-    assert wd["n"] == 40 and wd["live"] == 0.3 and wd["status"] == "review due"   # rule-change trade excluded
+    rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, fvg)}
     assert rows[("100x bot", "wiped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
-    assert rows[("Corrector (weekends, PAX Gold)", "won")]["n"] == 0
+    assert len(rows) == 3
+    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail"}] * 40}
+    rows = {(r["bot"], r["measure"]): r for r in sc.build(gx40, fvg)}
+    assert rows[("100x bot", "won")]["status"] == "review due"                     # 0% won after 40 attempts
     f = rows[("Sweep + FVG bot", "won")]
     assert f["n"] == 60 and f["pnl"] > 0 and f["status"] == "ahead"              # 67% vs 38% (range 26-50%), profit: no review
 
@@ -636,19 +564,14 @@ def test_events_in_window_uses_new_york_release_times():
     assert events.in_window("2026-12-04T14:00:00+00:00", "2026-12-04T20:00:00+00:00", ev) is None   # after 08:30
 
 
-def test_exposure_snapshot_and_corrector_alignment():
+def test_exposure_snapshot():
     from tradingbot import exposure
-    gx = {"open": {"side": -1, "ounces": 2.0, "time": "2026-12-16T21:50:00+00:00"},
-          "attempts": [{"opened": "2026-12-15T21:50:00+00:00", "closed": "2026-12-16T21:50:00+00:00", "side": "long"}]}
-    corr = {"pos": {"side": 1, "entry": 100.0, "notional": 300.0, "inst": "GC=F"},
-            "trades": [{"opened": "2026-12-16T07:00:00+00:00", "side": "short", "pnl": 1.0, "reason": "target"},
-                       {"opened": "2026-12-17T07:00:00+00:00", "side": "short", "pnl": -2.0, "reason": "stop"}]}
-    rows = exposure.snapshot(gx, corr, {"pos": None}, price=110.0)
-    assert [r["bot"] for r in rows] == ["100x bot", "Corrector", "Total"]
+    gx = {"open": {"side": -1, "ounces": 2.0, "time": "2026-12-16T21:50:00+00:00"}}
+    fvg = {"pos": {"side": 1, "entry": 100.0, "notional": 300.0}}
+    rows = exposure.snapshot(gx, fvg, price=110.0)
+    assert [r["bot"] for r in rows] == ["100x bot", "Sweep + FVG bot", "Total"]
     assert rows[0]["gold_usd"] == -220.0 and abs(rows[1]["gold_usd"] - 330.0) < 1e-9
     assert rows[-1]["together"] == "against each other" and abs(rows[-1]["gold_usd"] - 110.0) < 1e-9
-    a = exposure.corrector_vs_x(gx, corr)
-    assert a["opposite"] == 1 and a["same"] == 1 and a["pnl_opposite"] == 1.0 and a["pnl_same"] == -2.0
 
 
 def test_backtest_stats_curve_and_drop():
