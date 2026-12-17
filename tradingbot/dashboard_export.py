@@ -128,12 +128,15 @@ def export_gold():
         "open_stop": o["entry"] * (1 - o["side"] / lev) if o else None,
         "open_value_now": open_value, "gold_price": px, "leverage": lev, "as_of": NOW}],
         "state/gold_experiment.json plus the latest GC=F price from Yahoo. bankroll = $100 + the P/L of every closed attempt; bankroll_now adds the open attempt marked at the latest price.")
+    from .events import in_window
     rows = [{"opened": x["opened"], "closed": x["closed"], "side": x["side"], "entry": x["entry"], "exit": x["exit"],
-             "outcome": x["outcome"], "stake": x["stake"], "value": x["value"], "pnl": x["pnl"]} for x in a]
+             "outcome": x["outcome"], "stake": x["stake"], "value": x["value"], "pnl": x["pnl"],
+             "release": in_window(x["opened"], x["closed"])} for x in a]
     if o:
         rows.append({"opened": o["time"], "closed": None, "side": "long" if o["side"] > 0 else "short",
                      "entry": round(o["entry"], 2), "exit": None, "outcome": "open", "stake": o["stake"],
-                     "value": round(open_value, 2), "pnl": round(open_value - o["stake"], 2)})
+                     "value": round(open_value, 2), "pnl": round(open_value - o["stake"], 2),
+                     "release": in_window(o["time"], None)})
     _write("gold_attempts", rows, "Every gold attempt from state/gold_experiment.json; the open one is valued at the latest price.")
     pts, run = [{"date": (a[0]["opened"] if a else (o["time"] if o else NOW))[:10], "bankroll": st["start"]}], st["start"]
     for x in a:
@@ -151,6 +154,7 @@ def export_corrector():
     """The gold corrector bot (owner request 2026-12-16), plus both gold bots together."""
     from .data import latest_price
     from .gold_corrector import SYMBOL, equity, load
+    from .events import in_window
     from .gold_fvg import equity as fvg_equity, load as load_fvg
     from .gold_x import load as load_x, stake_multiple
     st, gx, fv = load(), load_x(), load_fvg()
@@ -173,7 +177,7 @@ def export_corrector():
         "gold_price": px, "x_bankroll_now": x_now, "fvg_equity": fvg_equity(fv, px),
         "combined": eq + x_now + fvg_equity(fv, px), "combined_start": st["start"] + gx["start"] + fv["start"], "as_of": NOW}],
         "state/gold_corrector.json, state/gold_experiment.json and state/gold_fvg.json with the latest GC=F price. combined = the three gold bots: corrector equity + the 100x bot's bankroll_now + the sweep + FVG bot's equity.")
-    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")} | {"market": x.get("market", "GC=F")}
+    _write("corrector_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "pnl", "reason", "equity_after")} | {"market": x.get("market", "GC=F"), "release": in_window(x["opened"], x["closed"])}
                                 for x in t[-60:]],
            "The corrector bot's last 60 closed trades from state/gold_corrector.json (a reversal closes one trade and opens the next).")
     pts = {}
@@ -189,6 +193,7 @@ def export_corrector():
 def export_fvg():
     """The gold liquidity sweep + fair value gap bot (owner request 2026-12-17)."""
     from .data import latest_price
+    from .events import in_window
     from .gold_fvg import SYMBOL, equity, load
     st = load()
     px = latest_price(SYMBOL)
@@ -202,8 +207,23 @@ def export_fvg():
                     else f"order at {su['entry']:.2f} after a {su['level']} sweep") if su else None,
         "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
         "state/gold_fvg.json with the latest GC=F price.")
-    _write("fvg_trades", [{k: x[k] for k in ("opened", "closed", "side", "level", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")}
+    _write("fvg_trades", [{k: x[k] for k in ("opened", "closed", "side", "level", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")} | {"release": in_window(x["opened"], x["closed"])}
                           for x in t[-60:]], "The sweep + FVG bot's last 60 closed trades.")
+
+
+def export_exposure():
+    """Gold held by the three gold bots together, and the corrector vs the 100x bot."""
+    from .data import latest_price
+    from .exposure import corrector_vs_x, snapshot
+    from .gold_corrector import load as load_c
+    from .gold_fvg import load as load_f
+    from .gold_x import SYMBOL, load as load_x
+    gx, c, f = load_x(), load_c(), load_f()
+    wpx = latest_price(c.get("weekend_symbol", "PAXG-USD")) if c.get("weekend") else None
+    rows = snapshot(gx, c, f, latest_price(SYMBOL), wpx)
+    rows[-1].update(corrector_vs_x(gx, c))
+    _write("exposure", rows, "tradingbot/exposure.py: each gold bot's open position in dollars of gold (+ long, - short), "
+           "the net and gross total, and (total row) how often the corrector's trades were opposite the 100x bot.")
 
 
 def export_scorecard():
@@ -225,6 +245,7 @@ def main():
     export_corrector()
     export_fvg()
     export_scorecard()
+    export_exposure()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 

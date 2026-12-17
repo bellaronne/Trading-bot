@@ -18,7 +18,7 @@ Do NOT load: backtest scripts, the strategy code beyond what an adopted change t
 3. Add one dated README Changelog entry, with before/after numbers and DSRs, and what was rejected.
 4. Commit this week's stage outputs (`ops/stages/*/output/`) with the change, then push, following `rules.md`.
 5. Refresh the dashboard, following `jobs.md`.
-6. Send one push notification: value and week P/L per sleeve, and what changed or was tested.
+6. Send one push notification: value and week P/L for the ETF book and each gold bot, any `review due` rows (as a question for the owner), and what changed or was tested.
 
 ## Outputs
 - Commit on `claude/cool-mayer-yzxpsu`, the updated dashboard and one push notification.

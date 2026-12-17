@@ -11,7 +11,7 @@ This workspace runs the paper-trading bot's recurring jobs. Each run reads the f
 | `_shared/jobs.md` | every scheduled job: when it runs and what it executes |
 | `_tools/links.py` | checks every link and input path in this folder |
 | `../README.md` | the Changelog: every idea tried, adopted or not |
-| `../tradingbot.json` | live settings for both sleeves |
+| `../tradingbot.json` | live settings for the ETF book and the three gold bots |
 
 ## Route by what just happened
 

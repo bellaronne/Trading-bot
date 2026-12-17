@@ -599,3 +599,27 @@ def test_gold_fvg_opening_windows_follow_local_time():
     assert not g.in_windows(ts("2026-12-17 11:00"), w)      # between the opens
     assert g.in_windows(ts("2026-07-17 06:15"), w)          # 07:15 London (summer time)
     assert not g.in_windows(ts("2026-07-17 15:00"), w)      # 11:00 New York (summer time)
+
+
+def test_events_in_window_uses_new_york_release_times():
+    from tradingbot import events
+    ev = {"CPI": {"2026-12-10"}, "Jobs report": {"2026-12-04"}, "FOMC": {"2026-12-09"}}
+    # a 100x attempt from 16:50 New York on 12-09 to 16:50 on 12-10 holds CPI (08:30 12-10), not FOMC (14:00 12-09)
+    assert events.in_window("2026-12-09T21:50:00+00:00", "2026-12-10T21:50:00+00:00", ev) == "CPI"
+    assert events.in_window("2026-12-08T21:50:00+00:00", "2026-12-09T21:50:00+00:00", ev) == "FOMC"
+    assert events.in_window("2026-12-04T14:00:00+00:00", "2026-12-04T20:00:00+00:00", ev) is None   # after 08:30
+
+
+def test_exposure_snapshot_and_corrector_alignment():
+    from tradingbot import exposure
+    gx = {"open": {"side": -1, "ounces": 2.0, "time": "2026-12-16T21:50:00+00:00"},
+          "attempts": [{"opened": "2026-12-15T21:50:00+00:00", "closed": "2026-12-16T21:50:00+00:00", "side": "long"}]}
+    corr = {"pos": {"side": 1, "entry": 100.0, "notional": 300.0, "inst": "GC=F"},
+            "trades": [{"opened": "2026-12-16T07:00:00+00:00", "side": "short", "pnl": 1.0, "reason": "target"},
+                       {"opened": "2026-12-17T07:00:00+00:00", "side": "short", "pnl": -2.0, "reason": "stop"}]}
+    rows = exposure.snapshot(gx, corr, {"pos": None}, price=110.0)
+    assert [r["bot"] for r in rows] == ["100x bot", "Corrector", "Total"]
+    assert rows[0]["gold_usd"] == -220.0 and abs(rows[1]["gold_usd"] - 330.0) < 1e-9
+    assert rows[-1]["together"] == "against each other" and abs(rows[-1]["gold_usd"] - 110.0) < 1e-9
+    a = exposure.corrector_vs_x(gx, corr)
+    assert a["opposite"] == 1 and a["same"] == 1 and a["pnl_opposite"] == 1.0 and a["pnl_same"] == -2.0
