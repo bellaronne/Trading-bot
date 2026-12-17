@@ -91,6 +91,18 @@
     ],
     "spread_bps": 2.0,
     "financing": 0.025,
-    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute layer for liquidity levels and sweeps, 1-minute layer for the FVG entry. Counts are minutes. Experiment: last 30 days 56 trades, 38% won, $100 -> $97; the hourly version lost over 2.4y."
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97).",
+    "windows": [
+      [
+        "Europe/London",
+        7,
+        9
+      ],
+      [
+        "America/New_York",
+        8,
+        10
+      ]
+    ]
   }
 }

@@ -18,7 +18,7 @@ EXPECT = {
                "wiped": (0.227, "v0.17: 20-year daily test, 5,031 days")},
     "corrector_weekday": {"won": (0.60, "v0.19/v0.22: 2-year hourly replay (60% won with the Friday close)")},
     "corrector_weekend": {"won": (0.45, "v0.22: 2-year PAXG weekend replay, 206 trades")},
-    "fvg": {"won": (0.38, "v0.21: last 30 days of 1-minute bars, 56 trades")},
+    "fvg": {"won": (0.42, "v0.24: last 30 days of 1-minute bars, opening hours only, 38 trades")},
 }
 MIN_N = {"gold_x": 20, "corrector_weekday": 20, "corrector_weekend": 8, "fvg": 20}
 # Review gates: (trades needed, what is checked)

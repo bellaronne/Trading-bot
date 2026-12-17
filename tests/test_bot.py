@@ -514,7 +514,7 @@ def test_gold_fvg_15m_sweep_then_1m_gap_entry():
     for j in range(k + 2, n):
         hi[j], lo[j], cl[j] = 104.0, 100.25, 103.0            # rally through the 2R target
     m1 = pd.DataFrame({"open": cl, "high": hi, "low": lo, "close": cl, "volume": 1.0}, index=i1)
-    st = g.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "windows": None})
     st["last_bar"] = i1[90].isoformat()
     g.step(st, m1, m15, (i1[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
     t = st["trades"][0]
@@ -588,3 +588,14 @@ def test_archive_merge_is_idempotent(tmp_path, monkeypatch):
     assert archive.merge("GC=F", "1m", df) == {"2026-11": 0, "2026-12": 0}
     back = archive.load("GC=F", "1m")
     assert len(back) == 4 and back["close"].iloc[-1] == 1.3 and str(back.index.tz) == "UTC"
+
+
+def test_gold_fvg_opening_windows_follow_local_time():
+    from tradingbot import gold_fvg as g
+    w = g.DEFAULTS["windows"]
+    ts = lambda s: pd.Timestamp(s, tz="UTC")
+    assert g.in_windows(ts("2026-12-17 07:15"), w)          # 07:15 London (winter)
+    assert g.in_windows(ts("2026-12-17 13:30"), w)          # 08:30 New York (winter)
+    assert not g.in_windows(ts("2026-12-17 11:00"), w)      # between the opens
+    assert g.in_windows(ts("2026-07-17 06:15"), w)          # 07:15 London (summer time)
+    assert not g.in_windows(ts("2026-07-17 15:00"), w)      # 11:00 New York (summer time)

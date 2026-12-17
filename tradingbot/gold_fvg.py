@@ -4,8 +4,10 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
 1. 15-minute layer (liquidity and the sweep): levels are the previous day's high/low (days
    roll at 17:00 New York), the Asian range (23:00-06:59 UTC, usable from 07:00) and the
    latest confirmed 15-minute swing high/low (2 bars each side). A sweep is a 15-minute bar
-   starting 07:00-16:59 UTC that trades through a level and closes back inside it. It is
-   acted on only once that 15-minute bar has closed.
+   that trades through a level and closes back inside it, starting in the opening hours of
+   London (07:00-09:59 London time) or New York (08:00-10:59 New York time), when moves are
+   biggest (v0.24; before that any time 07:00-16:59 UTC). It is acted on only once that
+   15-minute bar has closed.
 2. 1-minute layer (the entry): after a sweep of a high (low), wait up to 60 minutes for a
    bearish (bullish) 1-minute fair value gap (bar k-2 to bar k) of at least 0.5x the average
    1-minute range of the last hour. A limit order goes at the gap's near edge, valid for 30
@@ -31,6 +33,7 @@ SYMBOL = "GC=F"
 STATE = Path("state/gold_fvg.json")
 DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_gap_atr": 0.5,
             "wait_fvg": 60, "wait_fill": 30, "max_bars": 240, "session": [7, 16],
+            "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
@@ -119,12 +122,22 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
     return rec
 
 
-def sweeps(m15: pd.DataFrame, session=(7, 16)) -> list[dict]:
+def in_windows(ts: pd.Timestamp, windows) -> bool:
+    """True when `ts` falls in one of the [timezone, first hour, last hour] local windows."""
+    if not windows:
+        return True
+    for tz, a, b in windows:
+        if a <= ts.tz_convert(tz).hour <= b:
+            return True
+    return False
+
+
+def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None) -> list[dict]:
     """Sweeps on completed 15-minute bars, each with the time it becomes known (bar close)."""
     lv = levels(m15)
     out = []
     for ts, bar in m15.iterrows():
-        if not (session[0] <= ts.hour <= session[1]):
+        if not (session[0] <= ts.hour <= session[1]) or not in_windows(ts, windows):
             continue
         sw = _sweep(bar, lv.loc[ts])
         if sw:
@@ -146,7 +159,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
     m1, m15 = _completed(m1, 1, now), _completed(m15, 15, now)
     if len(m1) < 70 or len(m15) < 30:
         return {"bars": 0, "events": []}
-    events = sweeps(m15, st["session"])
+    events = sweeps(m15, st["session"], st.get("windows"))
     rng = (m1["high"] - m1["low"]).rolling(60).mean()
     H, L, C = m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
     idx = m1.index

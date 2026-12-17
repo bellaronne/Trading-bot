@@ -3,10 +3,10 @@
   "risk": 0.02,
   "max_leverage": 5.0,
   "rr": 2.0,
-  "min_gap_atr": 0.4,
-  "wait_fvg": 6,
-  "wait_fill": 12,
-  "max_bars": 48,
+  "min_gap_atr": 0.5,
+  "wait_fvg": 60,
+  "wait_fill": 30,
+  "max_bars": 240,
   "session": [
     7,
     16
@@ -16,8 +16,20 @@
   "cash": 100.0,
   "setup": null,
   "pos": null,
-  "last_bar": "2026-12-17T17:34:00+00:00",
+  "last_bar": "2026-12-17T18:24:00+00:00",
   "trades": [],
   "stopped": false,
-  "timeframe": "15m+1m"
+  "timeframe": "15m+1m",
+  "windows": [
+    [
+      "Europe/London",
+      7,
+      9
+    ],
+    [
+      "America/New_York",
+      8,
+      10
+    ]
+  ]
 }
