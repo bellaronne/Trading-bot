@@ -493,3 +493,26 @@ def test_gold_corrector_closes_old_always_in_position():
     g.step(st, h, (h.index[-1] + pd.Timedelta(hours=1)).to_pydatetime())
     t = st["trades"][0]
     assert t["reason"] == "rule change" and t["closed"].startswith("2026-12-01T10") and t["pnl"] > 0
+
+
+def test_gold_fvg_sweep_gap_fill_and_target():
+    from tradingbot import gold_fvg as g
+    pre = 30                                                    # flat history for levels and the range
+    n = pre + 40
+    idx = pd.date_range("2026-12-01 18:00", periods=n, freq="h", tz="UTC")
+    o = np.full(n, 100.0); hi = o + 0.5; lo = o - 0.5; cl = o.copy()
+    k = pre + 10                                                # 2026-12-03 10:00 UTC, inside the session
+    lo[k], cl[k], hi[k] = 99.0, 100.0, 100.4                    # sweeps the 99.5 lows, closes back above
+    hi[k + 1], cl[k + 1], lo[k + 1] = 101.5, 101.4, 100.2       # displacement up
+    hi[k + 2], cl[k + 2], lo[k + 2] = 102.5, 102.4, 101.2       # bullish gap: 100.4 -> 101.2
+    hi[k + 3], lo[k + 3], cl[k + 3] = 102.0, 101.1, 101.6       # fills the limit at the gap edge
+    for j in range(k + 4, n):
+        hi[j], lo[j], cl[j] = 108.0, 101.5, 107.0               # rally to the target
+    h = pd.DataFrame({"open": cl, "high": hi, "low": lo, "close": cl, "volume": 1.0}, index=idx)
+    st = g.new_state({"spread_bps": 0.0, "financing": 0.0, "min_gap_atr": 0.1})
+    st["last_bar"] = idx[k - 2].isoformat()
+    g.step(st, h, (idx[-1] + pd.Timedelta(hours=1)).to_pydatetime())
+    t = st["trades"][0]
+    assert t["side"] == "long" and t["level"].endswith("low") and t["entry"] == 101.2
+    assert t["reason"] == "target" and t["stop"] < 99.0
+    assert abs(t["pnl"] - 0.02 * 100 * 2) < 0.05                # 2% risk, 2R target

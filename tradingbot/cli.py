@@ -64,6 +64,8 @@ def main(argv=None):
     sub.add_parser("gold-report", help="show the gold 100x experiment")
     sub.add_parser("corrector-paper", help="replay new hourly bars for the gold corrector bot (sim)")
     sub.add_parser("corrector-report", help="show the gold corrector bot")
+    sub.add_parser("fvg-paper", help="replay new hourly bars for the gold sweep + FVG bot (sim)")
+    sub.add_parser("fvg-report", help="show the gold sweep + FVG bot")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
     fr.add_argument("--cash", type=float, required=True)
 
@@ -189,6 +191,13 @@ def main(argv=None):
         from .data import latest_price
         from .gold_corrector import SYMBOL, load, summary
         print(json.dumps(summary(load(), latest_price(SYMBOL)), indent=2, default=str))
+    elif a.cmd == "fvg-paper":
+        from .gold_fvg import run_live as run_fvg
+        print(json.dumps(run_fvg(cfg.get("gold_fvg")), indent=2, default=str))
+    elif a.cmd == "fvg-report":
+        from .data import latest_price
+        from .gold_fvg import SYMBOL, load as load_fvg, summary as fvg_summary
+        print(json.dumps(fvg_summary(load_fvg(), latest_price(SYMBOL)), indent=2, default=str))
     elif a.cmd == "fx-reset":
         from .fx import SimFxBroker
         print(json.dumps(SimFxBroker().reset(a.cash), indent=2))

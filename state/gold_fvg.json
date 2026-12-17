@@ -1,0 +1,29 @@
+{
+  "start": 100.0,
+  "risk": 0.02,
+  "max_leverage": 5.0,
+  "rr": 2.0,
+  "min_gap_atr": 0.4,
+  "wait_fvg": 6,
+  "wait_fill": 12,
+  "max_bars": 48,
+  "session": [
+    7,
+    16
+  ],
+  "spread_bps": 2.0,
+  "financing": 0.025,
+  "cash": 100.0,
+  "setup": {
+    "stage": "swept",
+    "side": 1,
+    "extreme": 3688.199951171875,
+    "level": "swing low",
+    "bars": 0,
+    "time": "2026-12-17T16:00:00+00:00"
+  },
+  "pos": null,
+  "last_bar": "2026-12-17T16:00:00+00:00",
+  "trades": [],
+  "stopped": false
+}
