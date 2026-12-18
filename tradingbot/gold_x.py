@@ -35,9 +35,9 @@ import pandas as pd
 SYMBOL = "GC=F"
 STATE = Path("state/gold_experiment.json")
 DEFAULTS = {"stake": 100.0, "leverage": 100.0, "take_profit": 3.0, "spread_bps": 2.0,
-            "financing": 0.025, "sma": 50,
+            "financing": 0.025, "sma": 50, "stop_pct": None,
             "trail_activate": 0.003, "trail_distance": 0.001, "entry_ny": "09:00", "direction": "overnight"}
-RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny", "direction")     # tradingbot.json wins over saved state
+RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny", "direction", "stop_pct")     # tradingbot.json wins over saved state
 
 
 def new_state(cfg: dict | None = None) -> dict:
@@ -75,13 +75,18 @@ def stake_multiple(side: int, entry: float, price: float, lev: float) -> float:
     return max(0.0, 1 + lev * side * (price / entry - 1))
 
 
-def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: datetime) -> dict:
+def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: datetime, worst: bool = False) -> dict:
     """Close the open attempt: take profit / stop from hourly bars after entry,
-    else at `now_price`. Returns the attempt record."""
+    else at `now_price`. Returns the attempt record. A bar that makes a new best price and
+    also falls back through the raised trail exits at that raised trail (the best came first);
+    with `worst` it exits at the trail's first level instead (or the earlier trail if higher),
+    a lower bound for backtests on coarse bars. `stop_pct` in `st` (None: 1/leverage, the
+    wipe-out) sets the stop's distance from entry."""
     side, entry, lev, tp = pos["side"], pos["entry"], st["leverage"], st["take_profit"]
     act, dist = pos.get("trail_activate"), pos.get("trail_distance")   # None: pre-v0.26 attempt
     tp_px = entry * (1 + side * (tp - 1) / lev)
-    sl_px = entry * (1 - side / lev)
+    stop_pct = pos.get("stop_pct", st.get("stop_pct"))           # the rule the attempt opened under
+    sl_px = entry * (1 - side * (stop_pct or 1 / lev))
     after = hourly[hourly.index > pd.Timestamp(pos["time"])]
     outcome, exit_px, trailing, best = "time", now_price, False, entry
     for _, b in after.iterrows():
@@ -97,6 +102,11 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
             if side * (best / entry - 1) >= act:
                 new_sl = best * (1 - side * dist)
                 if side * (new_sl - sl_px) > 0:
+                    if worst and side * (adverse - new_sl) <= 0:
+                        first = entry * (1 + side * act) * (1 - side * dist)
+                        lvl = sl_px if trailing and side * (sl_px - first) > 0 else first
+                        outcome, exit_px = "trailed", lvl
+                        break
                     sl_px, trailing = new_sl, True
                     if side * (adverse - sl_px) <= 0:          # same bar falls back to it
                         outcome, exit_px = "trailed", sl_px
@@ -126,10 +136,11 @@ def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
     entry = price * (1 + side * st["spread_bps"] / 2 / 10_000)
     st["open"] = {"time": now.isoformat(), "side": side, "entry": entry, "stake": st["stake"],
                   "ounces": st["stake"] * st["leverage"] / entry, "direction": st.get("direction", "sma"),
-                  "trail_activate": st.get("trail_activate"), "trail_distance": st.get("trail_distance")}
+                  "trail_activate": st.get("trail_activate"), "trail_distance": st.get("trail_distance"),
+                  "stop_pct": st.get("stop_pct")}
     out["opened"] = {**st["open"], "side": "long" if side > 0 else "short",
                      "take_profit": round(entry * (1 + side * (st["take_profit"] - 1) / st["leverage"]), 2),
-                     "stop": round(entry * (1 - side / st["leverage"]), 2)}
+                     "stop": round(entry * (1 - side * (st.get("stop_pct") or 1 / st["leverage"])), 2)}
     out["bankroll"] = st["bankroll"]
     return out
 

@@ -49,10 +49,13 @@ def _stats(bot: str, variant: str, pnls: list[float], days: list, start: float, 
     return row, rows
 
 
-def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict | None = None) -> list[dict]:
+def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict | None = None,
+                  worst: bool = False) -> list[dict]:
     """The 100x bot's daily attempts on hourly bars. Entry at "HH:00" New York is the open
     of that hour's bar (the bar is then part of the path); any other "HH:MM" is taken as the
-    close of hour HH's bar. Each attempt is settled at the next weekday's entry."""
+    close of hour HH's bar. Each attempt is settled at the next weekday's entry. Works on any
+    bar size (hourly for two years, 5-minute for 60 days). On coarse bars a trailing stop's
+    result depends on the order of prices inside a bar: `worst` gives the lower bound."""
     from . import gold_x
     st = gold_x.new_state({**_cfg("gold"), **(overrides or {})})
     hh, mm = (int(x) for x in st["entry_ny"].split(":"))
@@ -77,9 +80,9 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict 
         side = gold_x.direction(st, prior, px)
         pos = {"time": t0.isoformat(), "side": side, "entry": px * (1 + side * st["spread_bps"] / 2 / 10_000),
                "stake": st["stake"], "trail_activate": st.get("trail_activate"),
-               "trail_distance": st.get("trail_distance")}
+               "trail_distance": st.get("trail_distance"), "stop_pct": st.get("stop_pct")}
         t1, px1, k = point(j)
-        rec = gold_x.settle(pos, h.iloc[:k], px1, st, t1)
+        rec = gold_x.settle(pos, h.iloc[:k], px1, st, t1, worst)
         rec["day"] = day.isoformat()
         out.append(rec)
     return out
@@ -113,15 +116,25 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     daily = fetch_bars("GC=F", range_="5y", interval="1d", use_cache=False)["close"]
     summary, curves = [], []
 
-    for over, name in (({}, "Live: overnight direction, 09:00, trail from +0.3%"),
-                       ({"direction": "sma"}, "v0.29: 50-day average, 09:00, trail from +0.3%"),
-                       ({"direction": "sma", "entry_ny": "16:50", "trail_activate": 0.002}, "v0.26: 50-day average, 16:50, trail from +0.2%"),
-                       ({"trail_activate": None}, "No trailing stop (overnight direction, 09:00)")):
-        recs = gold_x_replay(hourly, daily, over)
-        row, c = _stats("100x bot", name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0,
-                        "A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. "
-                        "Exits checked on hourly bars (a new best price and a fall back to the trail in the "
-                        "same hour counts as hit).")
+    m5 = fetch_bars("GC=F", range_="60d", interval="5m", use_cache=False)
+    proposal = {"stop_pct": 0.007, "trail_activate": 0.007}
+    note_h = ("A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. Hourly bars "
+              "cannot show whether a new best price or the fall back to the trailing stop came first inside an "
+              "hour: best case assumes the best price first, worst case the opposite. The truth lies between.")
+    note_5 = ("The same, on 5-minute bars over the last 60 days (what the live bot settles on): the most "
+              "realistic check, but short.")
+    for bars, over, worst, bot, name, note in (
+            (hourly, {}, False, "100x bot", "Live rule, best case (hourly bars)", note_h),
+            (hourly, {}, True, "100x bot", "Live rule, worst case (hourly bars)", note_h),
+            (hourly, proposal, False, "100x bot", "Proposal: stop 0.7%, trail from +0.7%, best case", note_h),
+            (hourly, proposal, True, "100x bot", "Proposal: stop 0.7%, trail from +0.7%, worst case", note_h),
+            (m5, {}, False, "100x bot, 5-minute check", "Live rule (5-minute, 60 days)", note_5),
+            (m5, proposal, False, "100x bot, 5-minute check", "Proposal: stop 0.7%, trail from +0.7% (5-minute)", note_5),
+            (m5, {"stop_pct": 0.005, "trail_activate": 0.007}, False, "100x bot, 5-minute check",
+             "Option: stop 0.5%, trail from +0.7% (5-minute)", note_5),
+            (m5, {"trail_activate": None}, False, "100x bot, 5-minute check", "No trailing stop (5-minute)", note_5)):
+        recs = gold_x_replay(bars, daily, over, worst)
+        row, c = _stats(bot, name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0, note)
         row.update({"wiped": sum(r["outcome"] == "wiped" for r in recs),
                     "tripled": sum(r["outcome"] == "tripled" for r in recs),
                     "trailed": sum(r["outcome"] == "trailed" for r in recs),
@@ -131,7 +144,6 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
 
     m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
-    m5 = fetch_bars("GC=F", range_="60d", interval="5m", use_cache=False)
     for bars, mins, over, name, note in (
             (m1, 1, {}, "Live: trend filter, 1-minute entries",
              "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go."),
@@ -149,7 +161,7 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
         summary.append(row)
         curves += c
 
-    src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, archived GC=F 1-minute)."
+    src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, 5-minute 60 days, archived 1-minute)."
     _write("bt_summary", summary, src)
     _write("bt_curves", curves, src)
     return summary

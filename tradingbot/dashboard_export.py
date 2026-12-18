@@ -128,7 +128,7 @@ def export_gold():
         "open_side": ("long" if o["side"] > 0 else "short") if o else None,
         "open_entry": o["entry"] if o else None,
         "open_take_profit": o["entry"] * (1 + o["side"] * (tpm - 1) / lev) if o else None,
-        "open_stop": o["entry"] * (1 - o["side"] / lev) if o else None,
+        "open_stop": o["entry"] * (1 - o["side"] * (o.get("stop_pct") or 1 / lev)) if o else None,
         "open_value_now": open_value, "gold_price": px, "leverage": lev, "as_of": NOW}],
         "state/gold_experiment.json plus the latest GC=F price from Yahoo. bankroll = $100 + the P/L of every closed attempt; bankroll_now adds the open attempt marked at the latest price.")
     from .events import in_window

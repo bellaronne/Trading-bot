@@ -647,3 +647,24 @@ def test_fvg_daily_trade_cap():
     assert not f._day_full(st, pd.Timestamp("2026-12-18T13:00:00Z"))        # a new day
     st["max_trades_day"] = None
     assert not f._day_full(st, pd.Timestamp("2026-12-17T15:00:00Z"))        # no cap
+
+
+def test_gold_x_stop_pct_and_worst_case():
+    from datetime import datetime, timezone
+    from tradingbot import gold_x
+    idx = pd.date_range("2026-12-01 14:00", periods=3, freq="h", tz="UTC")
+    st = gold_x.new_state({"stop_pct": 0.005})
+    pos = {"time": "2026-12-01T13:59:00+00:00", "side": 1, "entry": 100.0, "stake": 100.0,
+           "trail_activate": 0.003, "trail_distance": 0.001, "stop_pct": 0.005}
+    down = pd.DataFrame({"open": [100, 99.8, 99.6], "high": [100.1, 99.9, 99.7], "low": [99.7, 99.4, 99.0],
+                         "close": [99.8, 99.6, 99.1]}, index=idx)
+    rec = gold_x.settle(pos, down, 99.1, st, datetime(2026, 12, 1, 17, tzinfo=timezone.utc))
+    assert rec["exit"] == 99.5 and -54 < rec["pnl"] < -49                 # 0.5% stop: lose about $50
+    spike = pd.DataFrame({"open": [100, 100, 100], "high": [101.0, 100, 100], "low": [99.9, 99.9, 99.9],
+                          "close": [100.0, 100, 100]}, index=idx)
+    spike.loc[idx[0], "low"] = 100.85                                      # same hour: best 101 then back 0.15
+    pos.pop("stop_pct")
+    best = gold_x.settle(pos, spike, 100.0, gold_x.new_state(), datetime(2026, 12, 1, 17, tzinfo=timezone.utc))
+    worst = gold_x.settle(pos, spike, 100.0, gold_x.new_state(), datetime(2026, 12, 1, 17, tzinfo=timezone.utc), worst=True)
+    assert best["exit"] == round(101.0 * 0.999, 2)                         # best price came first
+    assert worst["exit"] == round(100.3 * 0.999, 2)                        # first trail level
