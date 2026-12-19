@@ -1,6 +1,6 @@
-# Shipped - week ending 2026-12-12
+# Shipped - week ending 2026-12-19
 
-- Commits on `claude/cool-mayer-yzxpsu`: `92b9ba5` (20y FX closes fix and dollar-carry candidate code), `f69118a` (weekly review outputs and Changelog v0.15.2).
-- Live settings: unchanged (no candidate adopted).
-- Dashboard: all 11 datasets refreshed 2026-12-12 18:50 UTC.
-- Notification sent: "Week 1: ETF $101,119 (+1.1%), FX $101,212 (+1.2%). No jobs ran Fri 12-11 (scheduler gap). Fixed 20y FX data bug; dollar carry tested, rejected."
+- Commits on `claude/cool-mayer-yzxpsu`: `ae5d821` (weekly review outputs and Changelog v0.35.1), `c7cce8f` (release calendar refresh: duplicate dates removed, 23 CPI / 23 jobs / 24 FOMC dates kept).
+- Live settings: unchanged by this review (no candidate tested; v0.33 and v0.35 shipped earlier in the week at the owner's request).
+- Dashboard: bt_summary, bt_curves, changelog, gold_summary, account, live_equity, positions and exposure refreshed 2026-12-19 18:30 UTC.
+- Notification sent: "Week: ETF $100.13 (+$0.13). 100x bankroll $197.33 (1 tripled, 1 wiped; Fri short open, -$62 now). FVG $100.04. New 100x stop/trail live Mon. Nothing else changed."
