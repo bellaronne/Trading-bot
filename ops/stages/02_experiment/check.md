@@ -1,1 +1,1 @@
-pass - every required number is filled for incumbent and candidate on both forex datasets (full/OOS Sharpe, CAGR, max DD, DSR, shift test); the ETF sleeve had no candidate; the forex decision follows rules.md (reject: OOS Sharpe lower on both datasets)
+pass - no candidate this week in either sleeve (no leads in review.md); nothing to compare, each decision follows rules.md
