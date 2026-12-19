@@ -1,0 +1,69 @@
+{
+  "start": 100.0,
+  "risk": 0.02,
+  "max_leverage": 5.0,
+  "rr": 2.0,
+  "min_gap_atr": 0.5,
+  "wait_fvg": 120,
+  "wait_fill": 30,
+  "max_bars": 240,
+  "session": [
+    7,
+    16
+  ],
+  "spread_bps": 2.0,
+  "financing": 0.025,
+  "cash": 100.0417,
+  "setup": null,
+  "pos": null,
+  "last_bar": "2026-12-18T21:40:00+00:00",
+  "trades": [
+    {
+      "opened": "2026-12-18T07:48:00+00:00",
+      "closed": "2026-12-18T08:50:00+00:00",
+      "side": "long",
+      "level": "Asian range low",
+      "entry": 3687.9,
+      "exit": 3683.68,
+      "stop": 3683.68,
+      "target": 3696.34,
+      "pnl": -0.67,
+      "reason": "stop",
+      "equity_after": 99.23
+    },
+    {
+      "opened": "2026-12-18T10:20:00+00:00",
+      "closed": "2026-12-18T10:59:00+00:00",
+      "side": "long",
+      "level": "previous day low",
+      "entry": 3663.0,
+      "exit": 3670.49,
+      "stop": 3659.26,
+      "target": 3670.49,
+      "pnl": 0.91,
+      "reason": "target",
+      "equity_after": 100.04
+    }
+  ],
+  "stopped": false,
+  "timeframe": "15m+1m",
+  "windows": [
+    [
+      "Europe/London",
+      7,
+      9
+    ],
+    [
+      "America/New_York",
+      8,
+      10
+    ]
+  ],
+  "trail_activate_r": null,
+  "trail_distance_r": null,
+  "stop_buffer": 1.0,
+  "entry_frac": 0.0,
+  "bias": "sma3",
+  "levels": null,
+  "max_trades_day": 2
+}

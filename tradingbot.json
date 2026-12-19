@@ -1,0 +1,98 @@
+{
+  "strategy": "sma_cross",
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "SMH",
+    "TLT",
+    "GLD",
+    "UUP"
+  ],
+  "risk": {
+    "max_gross": 1.0,
+    "max_position": 0.7,
+    "vol_target": 0.2,
+    "max_drawdown": 0.3,
+    "min_trade_value": 1.0,
+    "rebalance_band": 0.03
+  },
+  "fx": {
+    "strategy": "fx_carry_vix",
+    "pairs": [
+      "EUR_USD",
+      "GBP_USD",
+      "USD_JPY",
+      "AUD_USD",
+      "USD_CAD",
+      "USD_CHF",
+      "NZD_USD"
+    ],
+    "risk": {
+      "vol_target": 0.1,
+      "max_gross": 3.0,
+      "max_pair": 1.0,
+      "band": 0.25
+    },
+    "start_cash": 100.0,
+    "note": "Retired 2026-12-15 (owner: only gold). Account archived in state/."
+  },
+  "overnight": {
+    "symbols": [
+      "QQQ",
+      "SMH"
+    ],
+    "weight": 0.15,
+    "buy_hour": 15
+  },
+  "capital": {
+    "budget": 100.0,
+    "reserve": 101357.0,
+    "since": "2026-12-14T14:30:00",
+    "note": "The bot trades only `budget` dollars of the Alpaca account; the reserve (account equity - budget, measured right after the large book was closed) is never traded."
+  },
+  "gold": {
+    "stake": 100.0,
+    "leverage": 100.0,
+    "take_profit": 3.0,
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "sma": 50,
+    "trail_activate": 0.007,
+    "trail_distance": 0.001,
+    "stop_pct": 0.007,
+    "entry_ny": "09:00",
+    "direction": "overnight",
+    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). Opens at 09:00 New York (v0.29), long if gold is above the last daily close, short if below (v0.30). v0.35 (owner approved 2026-12-18): stop 0.7% against us (lose about $70, not the whole $100); trailing stop once gold is +0.7% our way (was +0.3% from v0.29, +0.2% in v0.26), 0.1% behind the best price."
+  },
+  "gold_fvg": {
+    "start": 100.0,
+    "risk": 0.02,
+    "max_leverage": 5.0,
+    "rr": 2.0,
+    "min_gap_atr": 0.5,
+    "wait_fvg": 120,
+    "wait_fill": 30,
+    "max_bars": 240,
+    "session": [
+      7,
+      16
+    ],
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day.",
+    "windows": [
+      [
+        "Europe/London",
+        7,
+        9
+      ],
+      [
+        "America/New_York",
+        8,
+        10
+      ]
+    ],
+    "bias": "sma3",
+    "max_trades_day": 2
+  }
+}
