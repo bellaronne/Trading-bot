@@ -117,25 +117,24 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     summary, curves = [], []
 
     m5 = fetch_bars("GC=F", range_="60d", interval="5m", use_cache=False)
-    proposal = {"stop_pct": 0.007, "trail_activate": 0.007}
+    old = {"stop_pct": None, "trail_activate": 0.003}                    # the v0.30 rule
     note_h = ("A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. Hourly bars "
               "cannot show whether a new best price or the fall back to the trailing stop came first inside an "
               "hour: best case assumes the best price first, worst case the opposite. The truth lies between.")
     note_5 = ("The same, on 5-minute bars over the last 60 days (what the live bot settles on): the most "
               "realistic check, but short.")
     for bars, over, worst, bot, name, note in (
-            (hourly, {}, False, "100x bot", "Live rule, best case (hourly bars)", note_h),
-            (hourly, {}, True, "100x bot", "Live rule, worst case (hourly bars)", note_h),
-            (hourly, proposal, False, "100x bot", "Proposal: stop 0.7%, trail from +0.7%, best case", note_h),
-            (hourly, proposal, True, "100x bot", "Proposal: stop 0.7%, trail from +0.7%, worst case", note_h),
-            (m5, {}, False, "100x bot, 5-minute check", "Live rule (5-minute, 60 days)", note_5),
-            (m5, proposal, False, "100x bot, 5-minute check", "Proposal: stop 0.7%, trail from +0.7% (5-minute)", note_5),
-            (m5, {"stop_pct": 0.005, "trail_activate": 0.007}, False, "100x bot, 5-minute check",
-             "Option: stop 0.5%, trail from +0.7% (5-minute)", note_5),
-            (m5, {"trail_activate": None}, False, "100x bot, 5-minute check", "No trailing stop (5-minute)", note_5)):
+            (hourly, {}, False, "100x bot", "Live v0.35: stop 0.7%, trail from +0.7%, best case", note_h),
+            (hourly, {}, True, "100x bot", "Live v0.35: stop 0.7%, trail from +0.7%, worst case", note_h),
+            (hourly, old, False, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, best case", note_h),
+            (hourly, old, True, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, worst case", note_h),
+            (m5, {}, False, "100x bot, 5-minute check", "Live v0.35 (5-minute, 60 days)", note_5),
+            (m5, old, False, "100x bot, 5-minute check", "Old v0.30: stop 1%, trail from +0.3% (5-minute)", note_5),
+            (m5, {"stop_pct": 0.005}, False, "100x bot, 5-minute check", "Option: stop 0.5%, trail from +0.7% (5-minute)", note_5),
+            (m5, {"trail_activate": None}, False, "100x bot, 5-minute check", "No trailing stop, stop 0.7% (5-minute)", note_5)):
         recs = gold_x_replay(bars, daily, over, worst)
         row, c = _stats(bot, name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0, note)
-        row.update({"wiped": sum(r["outcome"] == "wiped" for r in recs),
+        row.update({"wiped": sum(r["outcome"] in ("wiped", "stopped") for r in recs),
                     "tripled": sum(r["outcome"] == "tripled" for r in recs),
                     "trailed": sum(r["outcome"] == "trailed" for r in recs),
                     "timed": sum(r["outcome"] == "time" for r in recs)})

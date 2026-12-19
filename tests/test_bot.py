@@ -520,14 +520,16 @@ def test_scorecard_status_and_review_gate():
     from tradingbot import scorecard as sc
     lo, hi = sc.band(0.6, 100)
     assert abs(lo - 0.504) < 0.001 and abs(hi - 0.696) < 0.001
-    gx = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003, "direction": "overnight"}] * 3
+    cur = {"rule": "trail", "trail_activate": 0.007, "direction": "overnight", "stop_pct": 0.007}
+    gx = {"attempts": [{"outcome": "stopped", "pnl": -70.0, **cur}] * 3
                       + [{"outcome": "tripled", "pnl": 200.0}]                 # pre-v0.26 attempt: not counted
-                      + [{"outcome": "trailed", "pnl": 20.0, "rule": "trail", "trail_activate": 0.002}]}   # v0.26 rule
+                      + [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003,
+                          "direction": "overnight"}]}                              # v0.30 rule: not counted
     fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, fvg)}
-    assert rows[("100x bot", "wiped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
+    assert rows[("100x bot", "stopped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
     assert len(rows) == 3
-    gx40 = {"attempts": [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003, "direction": "overnight"}] * 40}
+    gx40 = {"attempts": [{"outcome": "stopped", "pnl": -70.0, **cur}] * 40}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx40, fvg)}
     assert rows[("100x bot", "won")]["status"] == "review due"                     # 0% won after 40 attempts
     f = rows[("Sweep + FVG bot", "won")]
@@ -660,6 +662,7 @@ def test_gold_x_stop_pct_and_worst_case():
                          "close": [99.8, 99.6, 99.1]}, index=idx)
     rec = gold_x.settle(pos, down, 99.1, st, datetime(2026, 12, 1, 17, tzinfo=timezone.utc))
     assert rec["exit"] == 99.5 and -54 < rec["pnl"] < -49                 # 0.5% stop: lose about $50
+    assert rec["outcome"] == "stopped" and rec["stop_pct"] == 0.005
     spike = pd.DataFrame({"open": [100, 100, 100], "high": [101.0, 100, 100], "low": [99.9, 99.9, 99.9],
                           "close": [100.0, 100, 100]}, index=idx)
     spike.loc[idx[0], "low"] = 100.85                                      # same hour: best 101 then back 0.15

@@ -25,7 +25,7 @@ Send one push notification only when something needs attention:
 - a cycle errored or didn't run;
 - orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
-- the 100x cycle did not run today (no `gold-x:` commit) or the 16:50 cycle did not (no `gold:` commit), or an attempt tripled or was wiped (say which);
+- the 100x cycle did not run today (no `gold-x:` commit) or the 16:50 cycle did not (no `gold:` commit), or an attempt tripled, was stopped out (v0.35: -0.7%, about -$70) or was wiped (say which);
 - the sweep + FVG bot is 25% or more below $100, or it stopped (wiped);
 - a scorecard row turned `behind` or `review due` (compare with the last commit's scorecard; say which bot, live vs expected, and for `review due` ask the owner whether to keep it). Never switch a bot off without the owner;
 - `archive` failed, or added no 1-minute bars on a weekday;
@@ -37,15 +37,15 @@ Otherwise stay quiet.
 Since v0.29 (owner request 2026-12-17) the **gold 100x experiment** (`tradingbot/gold_x.py`, state in `state/gold_experiment.json`) opens its attempt at 09:00 New York, the US open.
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. If `last_cycle` in `python3 -m tradingbot gold-report` is already today's New York date, stop: never run two cycles in one day.
-3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms (started up to 9 minutes before 09:00 it waits until 09:00:00 New York), then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt if the hourly check has not already (tripled, trailed (trailing stop locked a gain), wiped or closed at the market) and opens today's. Since v0.30 the direction is gold's overnight move: long if gold at 09:00 is above the last daily close, short if below.
+3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms (started up to 9 minutes before 09:00 it waits until 09:00:00 New York), then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt if the hourly check has not already (tripled, trailed (trailing stop locked a gain), stopped (v0.35 stop at -0.7%), wiped or closed at the market) and opens today's. Since v0.30 the direction is gold's overnight move: long if gold at 09:00 is above the last daily close, short if below.
 4. Commit only `state/gold_experiment.json` as `gold-x: attempt <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
-5. Apply the alert rule to the settled attempt (tripled or wiped: one push notification). If a step fails, send a push notification with the error.
+5. Apply the alert rule to the settled attempt (tripled, stopped or wiped: one push notification). If a step fails, send a push notification with the error.
 
 ## Gold 100x hourly check
 Since v0.30 (owner request 2026-12-17). The 100x attempt is checked every hour of the US session so a stop or trailing stop that was hit is booked within the hour, not at the next 09:00 run.
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. Run `python3 -m tradingbot gold-check`. If `closed` is null, stop quietly: no commit, no alert.
-3. If it closed the attempt: commit only `state/gold_experiment.json` as `gold-x: closed <YYYY-MM-DD HH:MM New York>` and push (Git section of [rules](rules.md)); run `python3 -m tradingbot.dashboard_export` and refresh the gold_summary, gold_attempts, gold_bankroll and scorecard datasets (Dashboard above); send one push notification: won or wiped, the P/L, the exit price and the bankroll. The next attempt still opens at 09:00 New York.
+3. If it closed the attempt: commit only `state/gold_experiment.json` as `gold-x: closed <YYYY-MM-DD HH:MM New York>` and push (Git section of [rules](rules.md)); run `python3 -m tradingbot.dashboard_export` and refresh the gold_summary, gold_attempts, gold_bankroll and scorecard datasets (Dashboard above); send one push notification: won, stopped or wiped, the P/L, the exit price and the bankroll. The next attempt still opens at 09:00 New York.
 
 ## Forex cycle, step by step
 The forex sleeve was retired on 2026-12-15 (owner: only gold). Since v0.29 this evening job runs the sweep + FVG bot, the archive and the scorecard; the 100x bot runs in the morning job above.

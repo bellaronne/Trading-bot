@@ -14,14 +14,14 @@ import math
 
 # Expected rates, from the tests in the README changelog.
 EXPECT = {
-    "gold_x": {"won": (0.73, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days"),
-               "wiped": (0.21, "v0.30: overnight direction, 09:00 New York entry, trail from +0.3%; 2.4-year hourly replay, 597 days")},
+    "gold_x": {"won": (0.55, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 62% won, 2.4-year hourly replay 51%"),
+               "stopped": (0.40, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 38% stopped, 2.4-year hourly replay 43%")},
     "fvg": {"won": (0.48, "v0.33: 3-day trend filter, 120-minute gap wait, 2 trades a day; 1-minute test 24 trades (54% won), 60-day 5-minute test 23 trades (43%)")},
 }
-GOLD_X_TRAIL, GOLD_X_DIRECTION = 0.003, "overnight"    # the 100x rule the expected rates belong to (v0.30)
+GOLD_X_TRAIL, GOLD_X_DIRECTION, GOLD_X_STOP = 0.007, "overnight", 0.007    # the 100x rule the expected rates belong to (v0.35)
 MIN_N = {"gold_x": 20, "fvg": 20}
 # Review gates: (trades needed, what is checked)
-GATES = {"gold_x": (40, "win rate or wipe-outs behind their range after 40 attempts under the v0.30 rule"), "fvg": (60, "loss after 60 trades")}
+GATES = {"gold_x": (40, "win rate or stop-outs behind their range after 40 attempts under the v0.35 rule"), "fvg": (60, "loss after 60 trades")}
 NAMES = {"gold_x": "100x bot", "fvg": "Sweep + FVG bot"}
 
 
@@ -44,8 +44,8 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
         status = "ahead"
     else:
         status = "on track"
-    # for the 100x bot more wipe-outs than expected is the bad direction
-    if bot == "gold_x" and measure == "wiped" and status in ("behind", "ahead"):
+    # for the 100x bot more stop-outs than expected is the bad direction
+    if bot == "gold_x" and measure == "stopped" and status in ("behind", "ahead"):
         status = "ahead" if status == "behind" else "behind"
     gate = GATES.get(bot)
     review = None
@@ -60,9 +60,9 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
 
 def build(gold_x: dict, fvg: dict) -> list[dict]:
     a = [x for x in gold_x["attempts"] if x.get("trail_activate") == GOLD_X_TRAIL
-         and x.get("direction") == GOLD_X_DIRECTION]                         # attempts under the current rule
+         and x.get("direction") == GOLD_X_DIRECTION and x.get("stop_pct") == GOLD_X_STOP]   # attempts under the current rule
     rows = [_row("gold_x", "won", sum(x["pnl"] > 0 for x in a), len(a), sum(x["pnl"] for x in a)),
-            _row("gold_x", "wiped", sum(x["outcome"] == "wiped" for x in a), len(a), sum(x["pnl"] for x in a))]
+            _row("gold_x", "stopped", sum(x["outcome"] in ("stopped", "wiped") for x in a), len(a), sum(x["pnl"] for x in a))]
     ft = fvg["trades"]
     rows.append(_row("fvg", "won", sum(x["pnl"] > 0 for x in ft), len(ft), sum(x["pnl"] for x in ft)))
     return rows

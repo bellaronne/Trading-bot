@@ -92,7 +92,7 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     for _, b in after.iterrows():
         adverse, favour = (b["low"], b["high"]) if side > 0 else (b["high"], b["low"])
         if side * (adverse - sl_px) <= 0:
-            outcome, exit_px = ("trailed" if trailing else "wiped"), sl_px
+            outcome, exit_px = ("trailed" if trailing else "stopped" if stop_pct else "wiped"), sl_px
             break
         if side * (favour - tp_px) >= 0:
             outcome, exit_px = "tripled", tp_px
@@ -119,7 +119,8 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
     return {"opened": pos["time"], "closed": now.isoformat(), "side": "long" if side > 0 else "short",
             "entry": round(entry, 2), "exit": round(exit_px, 2), "outcome": outcome if value > 0 else "wiped",
             "stake": pos["stake"], "value": value, "pnl": round(value - pos["stake"], 2),
-            "rule": "trail" if act else "fixed", "trail_activate": act, "direction": pos.get("direction", "sma")}
+            "rule": "trail" if act else "fixed", "trail_activate": act, "direction": pos.get("direction", "sma"),
+            "stop_pct": stop_pct}
 
 
 def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
@@ -185,6 +186,7 @@ def summary(st: dict, price: float | None = None) -> dict:
             "trailed": sum(x["outcome"] == "trailed" for x in a),
             "won": sum(x["pnl"] > 0 for x in a),
             "wiped": sum(x["outcome"] == "wiped" for x in a),
+            "stopped": sum(x["outcome"] == "stopped" for x in a),
             "closed_at_time": sum(x["outcome"] == "time" for x in a),
             "last_cycle": st.get("last_cycle"), "open": st["open"], "open_value_now": open_val, "price": price, "recent": a[-5:]}
 
