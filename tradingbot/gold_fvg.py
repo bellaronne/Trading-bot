@@ -41,7 +41,8 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "wait_fvg": 60, "wait_fill": 30, "max_bars": 240, "session": [7, 16],
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
-            "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None}
+            "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None,
+            "sweep_min": None, "sweep_max": None, "min_stop": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -102,16 +103,16 @@ def levels(h: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({"pdh": pdh, "pdl": pdl, "ah": ah, "al": al, "sh": sh, "sl": sl, "rng": rng}, index=h.index)
 
 
-def _sweep(bar, lv, allowed=None) -> tuple[int, float, str] | None:
-    """(direction to trade, sweep extreme, level name) or None."""
+def _sweep(bar, lv, allowed=None) -> tuple[int, float, str, float] | None:
+    """(direction to trade, sweep extreme, level name, level price) or None."""
     for name, hi_k, lo_k in (("previous day", "pdh", "pdl"), ("Asian range", "ah", "al"), ("swing", "sh", "sl")):
         if allowed and name not in allowed:
             continue
         hi, lo = lv[hi_k], lv[lo_k]
         if pd.notna(hi) and bar["high"] > hi and bar["close"] < hi:
-            return -1, float(bar["high"]), f"{name} high"
+            return -1, float(bar["high"]), f"{name} high", float(hi)
         if pd.notna(lo) and bar["low"] < lo and bar["close"] > lo:
-            return 1, float(bar["low"]), f"{name} low"
+            return 1, float(bar["low"]), f"{name} low", float(lo)
     return None
 
 
@@ -153,8 +154,10 @@ def daily_bias(m15: pd.DataFrame, kind: str | None) -> pd.Series:
     return pd.Series(sig.reindex(day).fillna(0).to_numpy(), index=m15.index)
 
 
-def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=None) -> list[dict]:
-    """Sweeps on completed 15-minute bars, each with the time it becomes known (bar close)."""
+def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=None,
+           depth=(None, None)) -> list[dict]:
+    """Sweeps on completed 15-minute bars, each with the time it becomes known (bar close).
+    `depth` (min, max): how far the sweep went past the level, in average 15-minute ranges."""
     lv = levels(m15)
     b = daily_bias(m15, bias)
     out = []
@@ -164,6 +167,11 @@ def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=
         sw = _sweep(bar, lv.loc[ts], allowed)
         if sw and bias and sw[0] != b.loc[ts]:
             continue
+        if sw and (depth[0] or depth[1]):
+            r = lv.at[ts, "rng"]
+            d = abs(sw[1] - sw[3]) / r if r and r > 0 else 0.0
+            if (depth[0] and d < depth[0]) or (depth[1] and d > depth[1]):
+                continue
         if sw:
             out.append({"known": ts + pd.Timedelta(minutes=15), "side": sw[0], "extreme": sw[1], "level": sw[2],
                         "bar": ts.isoformat()})
@@ -183,7 +191,8 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
     m1, m15 = _completed(m1, 1, now), _completed(m15, 15, now)
     if len(m1) < 70 or len(m15) < 30:
         return {"bars": 0, "events": []}
-    events = sweeps(m15, st["session"], st.get("windows"), st.get("bias"), st.get("levels"))
+    events = sweeps(m15, st["session"], st.get("windows"), st.get("bias"), st.get("levels"),
+                    (st.get("sweep_min"), st.get("sweep_max")))
     rng = (m1["high"] - m1["low"]).rolling(60).mean()
     H, L, C = m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
     idx = m1.index
@@ -243,7 +252,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
                 buf = st.get("stop_buffer", 1.0) * r
                 stop = su["extreme"] - buf if d > 0 else su["extreme"] + buf
                 risk = abs(e - stop)
-                if 0 < risk / e <= 0.02:
+                if max(st.get("min_stop") or 0.0, 0.0) < risk / e <= 0.02 and risk / e > 0:
                     st["setup"] = {"stage": "order", "side": d, "entry": e, "stop": stop, "target": e + d * st["rr"] * risk,
                                    "bars": 0, "level": su["level"], "gap_bar": t}
                 else:

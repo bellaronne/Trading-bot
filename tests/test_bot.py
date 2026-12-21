@@ -680,3 +680,11 @@ def test_fvg_tokyo_window():
     assert f.in_windows(pd.Timestamp("2026-12-21T01:45:00Z"), w)        # 10:45 Tokyo
     assert not f.in_windows(pd.Timestamp("2026-12-21T04:00:00Z"), w)    # 13:00 Tokyo, 04:00 London
     assert not f.in_windows(pd.Timestamp("2026-12-21T19:00:00Z"), w)    # 14:00 New York
+
+
+def test_fvg_sweep_depth_and_level_price():
+    from tradingbot import gold_fvg as f
+    lv = pd.Series({"pdh": 100.0, "pdl": 90.0, "ah": np.nan, "al": np.nan, "sh": np.nan, "sl": np.nan, "rng": 2.0})
+    bar = pd.Series({"open": 99.0, "high": 100.5, "low": 98.5, "close": 99.5})
+    assert f._sweep(bar, lv) == (-1, 100.5, "previous day high", 100.0)      # 0.25 ranges past the level
+    assert "sweep_min" in f.DEFAULTS and f.DEFAULTS["min_stop"] is None           # new filters are off by default
