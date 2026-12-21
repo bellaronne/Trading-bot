@@ -688,3 +688,21 @@ def test_fvg_sweep_depth_and_level_price():
     bar = pd.Series({"open": 99.0, "high": 100.5, "low": 98.5, "close": 99.5})
     assert f._sweep(bar, lv) == (-1, 100.5, "previous day high", 100.0)      # 0.25 ranges past the level
     assert "sweep_min" in f.DEFAULTS and f.DEFAULTS["min_stop"] is None           # new filters are off by default
+
+
+def test_gold_x_friday_close():
+    from datetime import datetime, timezone
+    from tradingbot import gold_x
+    st = gold_x.new_state({"friday_close_ny": "16:00", "stop_pct": 0.007, "trail_activate": 0.007})
+    pos = {"time": "2026-12-18T14:00:00+00:00", "side": -1, "entry": 100.0, "stake": 100.0,      # Friday 09:00 New York
+           "trail_activate": 0.007, "trail_distance": 0.0005, "stop_pct": 0.007, "friday_close_ny": "16:00"}
+    idx = pd.date_range("2026-12-18 14:00", periods=10, freq="h", tz="UTC")
+    bars = pd.DataFrame({"open": 99.8, "high": 100.1, "low": 99.7, "close": 99.8}, index=idx)
+    bars.loc[idx[-1], ["open", "high", "low", "close"]] = [101.0, 101.5, 100.9, 101.2]   # Sunday-style gap later
+    st["open"] = dict(pos)
+    assert gold_x.check(st, bars.iloc[:3], 99.8, datetime(2026, 12, 18, 16, 20, tzinfo=timezone.utc)) is None   # 11:20 NY
+    rec = gold_x.check(st, bars, 101.2, datetime(2026, 12, 18, 21, 20, tzinfo=timezone.utc))               # 16:20 NY
+    assert rec["closed_by"] == "Friday close" and rec["exit"] == 99.8 and rec["pnl"] > 0                     # 16:00 bar open
+    assert st["open"] is None
+    assert gold_x.friday_cut({**pos, "time": "2026-12-17T14:00:00+00:00"}) is None                          # Thursday
+    assert gold_x.friday_cut({k: v for k, v in pos.items() if k != "friday_close_ny"}) is None              # older attempt

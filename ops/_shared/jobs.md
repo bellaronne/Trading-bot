@@ -42,7 +42,7 @@ Since v0.29 (owner request 2026-12-17) the **gold 100x experiment** (`tradingbot
 5. Apply the alert rule to the settled attempt (tripled, stopped or wiped: one push notification). If a step fails, send a push notification with the error.
 
 ## Gold 100x hourly check
-Since v0.30 (owner request 2026-12-17). The 100x attempt is checked every hour of the US session so a stop or trailing stop that was hit is booked within the hour, not at the next 09:00 run.
+Since v0.30 (owner request 2026-12-17). The 100x attempt is checked every hour of the US session so a stop or trailing stop that was hit is booked within the hour, not at the next 09:00 run. Since v0.39 the Friday 16:20 check also closes a Friday attempt at the 16:00 New York price (`closed_by` "Friday close"); send the usual one notification for it.
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. Run `python3 -m tradingbot gold-check`. If `closed` is null, stop quietly: no commit, no alert.
 3. If it closed the attempt: commit only `state/gold_experiment.json` as `gold-x: closed <YYYY-MM-DD HH:MM New York>` and push (Git section of [rules](rules.md)); run `python3 -m tradingbot.dashboard_export` and refresh the gold_summary, gold_attempts, gold_bankroll and scorecard datasets (Dashboard above); send one push notification: won, stopped or wiped, the P/L, the exit price and the bankroll. The next attempt still opens at 09:00 New York.

@@ -35,9 +35,9 @@ import pandas as pd
 SYMBOL = "GC=F"
 STATE = Path("state/gold_experiment.json")
 DEFAULTS = {"stake": 100.0, "leverage": 100.0, "take_profit": 3.0, "spread_bps": 2.0,
-            "financing": 0.025, "sma": 50, "stop_pct": None,
+            "financing": 0.025, "sma": 50, "stop_pct": None, "friday_close_ny": None,
             "trail_activate": 0.003, "trail_distance": 0.001, "entry_ny": "09:00", "direction": "overnight"}
-RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny", "direction", "stop_pct")     # tradingbot.json wins over saved state
+RULE_KEYS = ("trail_activate", "trail_distance", "entry_ny", "direction", "stop_pct", "friday_close_ny")     # tradingbot.json wins over saved state
 
 
 def new_state(cfg: dict | None = None) -> dict:
@@ -123,13 +123,38 @@ def settle(pos: dict, hourly: pd.DataFrame, now_price: float, st: dict, now: dat
             "stop_pct": stop_pct}
 
 
+def friday_cut(pos: dict) -> pd.Timestamp | None:
+    """When an attempt opened on a Friday must close (v0.39: `friday_close_ny`, New York
+    time, so it is not held over the weekend gap); None for other days or older attempts."""
+    fc = pos.get("friday_close_ny")
+    t = pd.Timestamp(pos["time"]).tz_convert("America/New_York")
+    if not fc or t.weekday() != 4:
+        return None
+    hh, mm = (int(x) for x in fc.split(":"))
+    return t.normalize() + pd.Timedelta(hours=hh, minutes=mm)
+
+
+def settle_open(pos: dict, bars: pd.DataFrame, price: float, st: dict, now: datetime) -> dict:
+    """settle(), but a Friday attempt past its cut closes at the first price at or after the
+    cut (stops and trails hit before the cut still count)."""
+    cut = friday_cut(pos)
+    if cut is not None and pd.Timestamp(now) >= cut:
+        before, after = bars[bars.index < cut], bars[bars.index >= cut]
+        px = float(after["open"].iloc[0]) if len(after) else price
+        rec = settle(pos, before, px, st, cut.tz_convert("UTC").to_pydatetime())
+        if rec["outcome"] == "time":
+            rec["closed_by"] = "Friday close"
+        return rec
+    return settle(pos, bars, price, st, now)
+
+
 def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
           now: datetime | None = None) -> dict:
     """One daily cycle: settle yesterday's attempt, then open today's."""
     now = now or datetime.now(timezone.utc)
     out = {"time": now.isoformat(), "closed": None, "opened": None}
     if st["open"]:
-        rec = settle(st["open"], hourly, price, st, now)
+        rec = settle_open(st["open"], hourly, price, st, now)
         st["attempts"].append(rec)
         st["bankroll"] = round(st["bankroll"] + rec["pnl"], 2)
         st["open"], out["closed"] = None, rec
@@ -138,7 +163,7 @@ def cycle(st: dict, daily_closes: pd.Series, hourly: pd.DataFrame, price: float,
     st["open"] = {"time": now.isoformat(), "side": side, "entry": entry, "stake": st["stake"],
                   "ounces": st["stake"] * st["leverage"] / entry, "direction": st.get("direction", "sma"),
                   "trail_activate": st.get("trail_activate"), "trail_distance": st.get("trail_distance"),
-                  "stop_pct": st.get("stop_pct")}
+                  "stop_pct": st.get("stop_pct"), "friday_close_ny": st.get("friday_close_ny")}
     out["opened"] = {**st["open"], "side": "long" if side > 0 else "short",
                      "take_profit": round(entry * (1 + side * (st["take_profit"] - 1) / st["leverage"]), 2),
                      "stop": round(entry * (1 - side * (st.get("stop_pct") or 1 / st["leverage"])), 2)}
@@ -152,10 +177,10 @@ def check(st: dict, bars: pd.DataFrame, price: float, now: datetime | None = Non
     now = now or datetime.now(timezone.utc)
     if not st["open"]:
         return None
-    rec = settle(st["open"], bars, price, st, now)
-    if rec["outcome"] == "time":            # nothing hit yet: keep it open
+    rec = settle_open(st["open"], bars, price, st, now)
+    if rec["outcome"] == "time" and rec.get("closed_by") != "Friday close":   # nothing hit yet: keep it open
         return None
-    rec["closed_by"] = "hourly check"
+    rec.setdefault("closed_by", "hourly check")
     st["attempts"].append(rec)
     st["bankroll"] = round(st["bankroll"] + rec["pnl"], 2)
     st["open"] = None

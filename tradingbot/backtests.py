@@ -80,8 +80,14 @@ def gold_x_replay(hourly: pd.DataFrame, daily_close: pd.Series, overrides: dict 
         side = gold_x.direction(st, prior, px)
         pos = {"time": t0.isoformat(), "side": side, "entry": px * (1 + side * st["spread_bps"] / 2 / 10_000),
                "stake": st["stake"], "trail_activate": st.get("trail_activate"),
-               "trail_distance": st.get("trail_distance"), "stop_pct": st.get("stop_pct")}
+               "trail_distance": st.get("trail_distance"), "stop_pct": st.get("stop_pct"),
+               "friday_close_ny": st.get("friday_close_ny")}
         t1, px1, k = point(j)
+        cut = gold_x.friday_cut(pos)
+        if cut is not None:                  # v0.39: Friday attempts close at the cut
+            kc = int(h.index.searchsorted(cut))
+            if kc < k:
+                t1, px1, k = cut.tz_convert("UTC").to_pydatetime(), float(h["open"].iloc[kc]), kc
         rec = gold_x.settle(pos, h.iloc[:k], px1, st, t1, worst)
         rec["day"] = day.isoformat()
         out.append(rec)
@@ -124,13 +130,14 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     note_5 = ("The same, on 5-minute bars over the last 60 days (what the live bot settles on): the most "
               "realistic check, but short.")
     for bars, over, worst, bot, name, note in (
-            (hourly, {}, False, "100x bot", "Live v0.35: stop 0.7%, trail from +0.7%, best case", note_h),
-            (hourly, {}, True, "100x bot", "Live v0.35: stop 0.7%, trail from +0.7%, worst case", note_h),
+            (hourly, {}, False, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, best case", note_h),
+            (hourly, {}, True, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, worst case", note_h),
             (hourly, old, False, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, best case", note_h),
             (hourly, old, True, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, worst case", note_h),
-            (m5, {}, False, "100x bot, 5-minute check", "Live v0.35 (5-minute, 60 days)", note_5),
+            (m5, {}, False, "100x bot, 5-minute check", "Live v0.39 (5-minute, 60 days)", note_5),
             (m5, old, False, "100x bot, 5-minute check", "Old v0.30: stop 1%, trail from +0.3% (5-minute)", note_5),
-            (m5, {"stop_pct": 0.005}, False, "100x bot, 5-minute check", "Option: stop 0.5%, trail from +0.7% (5-minute)", note_5),
+            (m5, {"trail_distance": 0.001, "friday_close_ny": None}, False, "100x bot, 5-minute check",
+             "v0.35: trail 0.1% behind, held over weekends (5-minute)", note_5),
             (m5, {"trail_activate": None}, False, "100x bot, 5-minute check", "No trailing stop, stop 0.7% (5-minute)", note_5)):
         recs = gold_x_replay(bars, daily, over, worst)
         row, c = _stats(bot, name, [r["pnl"] for r in recs], [r["day"] for r in recs], 100.0, note)
