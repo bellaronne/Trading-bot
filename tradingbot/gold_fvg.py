@@ -42,7 +42,8 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
             "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None,
-            "sweep_min": None, "sweep_max": None, "min_stop": None}
+            "sweep_min": None, "sweep_max": None, "min_stop": None,
+            "vol_min": None, "first_only": False}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -147,19 +148,28 @@ def daily_bias(m15: pd.DataFrame, kind: str | None) -> pd.Series:
     completed New York days (17:00 roll): "smaN" = the last day's close vs its N-day average."""
     if not kind:
         return pd.Series(0, index=m15.index)
-    n = int(kind[3:])
     day = pd.Index((m15.index.tz_convert("America/New_York") + pd.Timedelta(hours=7)).date)
+    if "+" in kind:                     # "sma3+open": both must agree, else no trade
+        parts = [daily_bias(m15, k) for k in kind.split("+")]
+        agree = parts[0].where(sum(p == parts[0] for p in parts) == len(parts), 0)
+        return agree
+    if kind == "open":                  # intraday: this bar's close vs the New York day's open
+        op = m15["open"].groupby(day).transform("first")
+        return pd.Series(np.sign(m15["close"].to_numpy() - op.to_numpy()), index=m15.index)
+    n = int(kind[3:])
     close = m15["close"].groupby(day).last()
     sig = np.sign(close - close.rolling(n).mean()).shift(1)        # yesterday's, known today
     return pd.Series(sig.reindex(day).fillna(0).to_numpy(), index=m15.index)
 
 
 def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=None,
-           depth=(None, None)) -> list[dict]:
+           depth=(None, None), vol_min=None, first_only=False) -> list[dict]:
     """Sweeps on completed 15-minute bars, each with the time it becomes known (bar close).
     `depth` (min, max): how far the sweep went past the level, in average 15-minute ranges."""
     lv = levels(m15)
     b = daily_bias(m15, bias)
+    vavg = m15["volume"].rolling(20).mean().shift(1) if vol_min else None
+    seen = set()
     out = []
     for ts, bar in m15.iterrows():
         if not (session[0] <= ts.hour <= session[1]) or not in_windows(ts, windows):
@@ -172,6 +182,16 @@ def sweeps(m15: pd.DataFrame, session=(7, 16), windows=None, bias=None, allowed=
             d = abs(sw[1] - sw[3]) / r if r and r > 0 else 0.0
             if (depth[0] and d < depth[0]) or (depth[1] and d > depth[1]):
                 continue
+        if sw and vol_min:                   # sweep bar's volume vs the last 20 bars' average
+            va = vavg.loc[ts]
+            if not (va and va > 0 and bar["volume"] >= vol_min * va):
+                continue
+        if sw and first_only:                # only the first sweep of each window and day
+            loc = next((w[0] for w in (windows or []) if in_windows(ts, [w])), "any")
+            key = (loc, ts.tz_convert(loc if loc != "any" else "UTC").date())
+            if key in seen:
+                continue
+            seen.add(key)
         if sw:
             out.append({"known": ts + pd.Timedelta(minutes=15), "side": sw[0], "extreme": sw[1], "level": sw[2],
                         "bar": ts.isoformat()})
@@ -192,7 +212,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
     if len(m1) < 70 or len(m15) < 30:
         return {"bars": 0, "events": []}
     events = sweeps(m15, st["session"], st.get("windows"), st.get("bias"), st.get("levels"),
-                    (st.get("sweep_min"), st.get("sweep_max")))
+                    (st.get("sweep_min"), st.get("sweep_max")), st.get("vol_min"), st.get("first_only", False))
     rng = (m1["high"] - m1["low"]).rolling(60).mean()
     H, L, C = m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
     idx = m1.index

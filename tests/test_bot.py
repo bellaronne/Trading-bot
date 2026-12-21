@@ -690,6 +690,15 @@ def test_fvg_sweep_depth_and_level_price():
     assert "sweep_min" in f.DEFAULTS and f.DEFAULTS["min_stop"] is None           # new filters are off by default
 
 
+def test_fvg_open_bias_and_filters_off():
+    from tradingbot import gold_fvg as f
+    idx = pd.date_range("2026-12-21 13:00", periods=4, freq="15min", tz="UTC")      # 08:00-08:45 New York
+    m15 = pd.DataFrame({"open": [100, 101, 99, 98], "high": 102, "low": 97, "close": [101, 102, 98, 99.5],
+                        "volume": 10}, index=idx, dtype=float)
+    assert list(f.daily_bias(m15, "open")) == [1, 1, -1, -1]                        # close vs the day's first open
+    assert f.DEFAULTS["vol_min"] is None and f.DEFAULTS["first_only"] is False      # tested 2026-12-21, not adopted
+
+
 def test_gold_x_friday_close():
     from datetime import datetime, timezone
     from tradingbot import gold_x
