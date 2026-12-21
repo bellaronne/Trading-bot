@@ -67,7 +67,7 @@
   "gold_fvg": {
     "start": 100.0,
     "risk": 0.02,
-    "max_leverage": 5.0,
+    "max_leverage": 10.0,
     "rr": 2.0,
     "min_gap_atr": 0.5,
     "wait_fvg": 120,
@@ -79,7 +79,7 @@
     ],
     "spread_bps": 2.0,
     "financing": 0.025,
-    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day. v0.36 (owner: trade all time zones): the Tokyo open (08:00-10:59 Tokyo) joins London and New York; round-the-clock trading lost money in tests.",
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day. v0.36 (owner: trade all time zones): the Tokyo open (08:00-10:59 Tokyo) joins London and New York; round-the-clock trading lost money in tests. v0.38 (owner approved 2026-12-21): leverage cap 10x (was 5x).",
     "windows": [
       [
         "Asia/Tokyo",

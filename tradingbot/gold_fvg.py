@@ -16,7 +16,7 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    minutes, cancelled if price reaches the target first.
 3. Stop just beyond the sweep's extreme (plus one average 1-minute range); target 2x the risk;
    out after 4 hours otherwise. The stop is assumed first when one minute touches both.
-4. Size: risk 2% of the bankroll to the stop, at most 5x leverage. Costs 2 bp per fill and
+4. Size: risk 2% of the bankroll to the stop, at most 10x leverage in tradingbot.json (v0.38; 5x before). Costs 2 bp per fill and
    2.5%/yr financing.
 5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
    of the daily trend: long when the last completed New York day closed above its 3-day

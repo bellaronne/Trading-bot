@@ -145,12 +145,12 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
     LN = {"session": [7, 16], "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]]}   # before v0.36
     for bars, mins, over, name, note in (
-            (m1, 1, {}, "Live v0.36: Tokyo, London and New York, 1-minute entries",
+            (m1, 1, {}, "Live v0.38: Tokyo, London and New York, 10x cap, 1-minute entries",
              "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go."),
-            (m1, 1, LN, "v0.33: London and New York only, 1-minute entries", "The rule before v0.36."),
-            (m5, 5, {}, "Live v0.36 rule on 5-minute entries (60 days)",
+            (m1, 1, LN, "London and New York only (as before v0.36), 1-minute entries", "The rule before v0.36."),
+            (m5, 5, {}, "Live v0.38 rule on 5-minute entries (60 days)",
              "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
-            (m5, 5, LN, "v0.33 rule (London and New York only) on 5-minute entries (60 days)", "The rule before v0.36, 5-minute bars.")):
+            (m5, 5, LN, "London and New York only on 5-minute entries (60 days)", "The rule before v0.36, 5-minute bars.")):
         st = fvg_replay(bars, m15, over, mins)
         t = st["trades"]
         row, c = _stats("Sweep + FVG bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"], note)
