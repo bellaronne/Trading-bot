@@ -671,3 +671,12 @@ def test_gold_x_stop_pct_and_worst_case():
     worst = gold_x.settle(pos, spike, 100.0, gold_x.new_state(), datetime(2026, 12, 1, 17, tzinfo=timezone.utc), worst=True)
     assert best["exit"] == round(101.0 * 0.999, 2)                         # best price came first
     assert worst["exit"] == round(100.3 * 0.999, 2)                        # first trail level
+
+
+def test_fvg_tokyo_window():
+    from tradingbot import gold_fvg as f
+    w = [["Asia/Tokyo", 8, 10], ["Europe/London", 7, 9], ["America/New_York", 8, 10]]
+    assert f.in_windows(pd.Timestamp("2026-12-20T23:30:00Z"), w)        # 08:30 Tokyo
+    assert f.in_windows(pd.Timestamp("2026-12-21T01:45:00Z"), w)        # 10:45 Tokyo
+    assert not f.in_windows(pd.Timestamp("2026-12-21T04:00:00Z"), w)    # 13:00 Tokyo, 04:00 London
+    assert not f.in_windows(pd.Timestamp("2026-12-21T19:00:00Z"), w)    # 14:00 New York

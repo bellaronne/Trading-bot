@@ -16,7 +16,7 @@ import math
 EXPECT = {
     "gold_x": {"won": (0.55, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 62% won, 2.4-year hourly replay 51%"),
                "stopped": (0.40, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 38% stopped, 2.4-year hourly replay 43%")},
-    "fvg": {"won": (0.48, "v0.33: 3-day trend filter, 120-minute gap wait, 2 trades a day; 1-minute test 24 trades (54% won), 60-day 5-minute test 23 trades (43%)")},
+    "fvg": {"won": (0.47, "v0.36: Tokyo, London and New York opens, 3-day trend filter, 2 trades a day; 1-minute test 36 trades (53% won), 60-day 5-minute test 43 trades (42%)")},
 }
 GOLD_X_TRAIL, GOLD_X_DIRECTION, GOLD_X_STOP = 0.007, "overnight", 0.007    # the 100x rule the expected rates belong to (v0.35)
 MIN_N = {"gold_x": 20, "fvg": 20}
