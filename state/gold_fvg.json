@@ -1,22 +1,22 @@
 {
   "start": 100.0,
   "risk": 0.02,
-  "max_leverage": 5.0,
+  "max_leverage": 10.0,
   "rr": 2.0,
   "min_gap_atr": 0.5,
   "wait_fvg": 120,
   "wait_fill": 30,
   "max_bars": 240,
   "session": [
-    7,
-    16
+    0,
+    23
   ],
   "spread_bps": 2.0,
   "financing": 0.025,
   "cash": 100.0417,
   "setup": null,
   "pos": null,
-  "last_bar": "2026-12-18T21:40:00+00:00",
+  "last_bar": "2026-12-21T21:40:00+00:00",
   "trades": [
     {
       "opened": "2026-12-18T07:48:00+00:00",
@@ -49,6 +49,11 @@
   "timeframe": "15m+1m",
   "windows": [
     [
+      "Asia/Tokyo",
+      8,
+      10
+    ],
+    [
       "Europe/London",
       7,
       9
@@ -65,5 +70,10 @@
   "entry_frac": 0.0,
   "bias": "sma3",
   "levels": null,
-  "max_trades_day": 2
+  "max_trades_day": 2,
+  "sweep_min": null,
+  "sweep_max": null,
+  "min_stop": null,
+  "vol_min": null,
+  "first_only": false
 }
