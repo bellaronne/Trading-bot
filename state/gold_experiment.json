@@ -7,17 +7,18 @@
   "sma": 50,
   "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15); replaces the forex sleeve. Lottery odds: ~5% of days triple, ~23% wipe the stake.",
   "start": 100.0,
-  "bankroll": 197.33,
+  "bankroll": 97.33,
   "open": {
-    "time": "2026-12-18T14:00:02.110208+00:00",
+    "time": "2026-12-21T14:00:01.166284+00:00",
     "side": -1,
-    "entry": 3655.13445,
+    "entry": 3643.9356188232423,
     "stake": 100.0,
-    "ounces": 2.7358774723047463,
+    "ounces": 2.7442855873588017,
     "direction": "overnight",
-    "trail_activate": 0.003,
-    "trail_distance": 0.001,
-    "stop_pct": null
+    "trail_activate": 0.007,
+    "trail_distance": 0.0005,
+    "stop_pct": 0.007,
+    "friday_close_ny": "16:00"
   },
   "attempts": [
     {
@@ -45,12 +46,28 @@
       "trail_activate": null,
       "direction": "sma",
       "closed_by": "hourly check"
+    },
+    {
+      "opened": "2026-12-18T14:00:02.110208+00:00",
+      "closed": "2026-12-21T14:00:01.166284+00:00",
+      "side": "short",
+      "entry": 3655.13,
+      "exit": 3691.69,
+      "outcome": "wiped",
+      "stake": 100.0,
+      "value": 0.0,
+      "pnl": -100.0,
+      "rule": "trail",
+      "trail_activate": 0.003,
+      "direction": "overnight",
+      "stop_pct": null
     }
   ],
-  "stop_pct": null,
-  "trail_activate": 0.003,
-  "trail_distance": 0.001,
+  "stop_pct": 0.007,
+  "trail_activate": 0.007,
+  "trail_distance": 0.0005,
   "entry_ny": "09:00",
   "direction": "overnight",
-  "last_cycle": "2026-12-18"
+  "last_cycle": "2026-12-21",
+  "friday_close_ny": "16:00"
 }
