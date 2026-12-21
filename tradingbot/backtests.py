@@ -123,7 +123,7 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     summary, curves = [], []
 
     m5 = fetch_bars("GC=F", range_="60d", interval="5m", use_cache=False)
-    old = {"stop_pct": None, "trail_activate": 0.003}                    # the v0.30 rule
+    old = {"stop_pct": None, "trail_activate": 0.003, "trail_distance": 0.001, "friday_close_ny": None}   # the v0.30 rule
     note_h = ("A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. Hourly bars "
               "cannot show whether a new best price or the fall back to the trailing stop came first inside an "
               "hour: best case assumes the best price first, worst case the opposite. The truth lies between.")
