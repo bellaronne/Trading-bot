@@ -7,19 +7,8 @@
   "sma": 50,
   "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15); replaces the forex sleeve. Lottery odds: ~5% of days triple, ~23% wipe the stake.",
   "start": 100.0,
-  "bankroll": 97.33,
-  "open": {
-    "time": "2026-12-21T14:00:01.166284+00:00",
-    "side": -1,
-    "entry": 3643.9356188232423,
-    "stake": 100.0,
-    "ounces": 2.7442855873588017,
-    "direction": "overnight",
-    "trail_activate": 0.007,
-    "trail_distance": 0.0005,
-    "stop_pct": 0.007,
-    "friday_close_ny": "16:00"
-  },
+  "bankroll": 178.94,
+  "open": null,
   "attempts": [
     {
       "opened": "2026-12-15T22:25:27.196660+00:00",
@@ -61,6 +50,22 @@
       "trail_activate": 0.003,
       "direction": "overnight",
       "stop_pct": null
+    },
+    {
+      "opened": "2026-12-21T14:00:01.166284+00:00",
+      "closed": "2026-12-22T05:42:13.960261+00:00",
+      "side": "short",
+      "entry": 3643.94,
+      "exit": 3613.31,
+      "outcome": "trailed",
+      "stake": 100.0,
+      "value": 181.61,
+      "pnl": 81.61,
+      "rule": "trail",
+      "trail_activate": 0.007,
+      "direction": "overnight",
+      "stop_pct": 0.007,
+      "closed_by": "hourly check"
     }
   ],
   "stop_pct": 0.007,
