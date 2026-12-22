@@ -5,8 +5,8 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    roll at 17:00 New York), the Asian range (23:00-06:59 UTC, usable from 07:00) and the
    latest confirmed 15-minute swing high/low (2 bars each side). A sweep is a 15-minute bar
    that trades through a level and closes back inside it, starting in the opening hours of
-   Tokyo (08:00-10:59 Tokyo time, since v0.36), London (07:00-09:59 London time) or New York
-   (08:00-10:59 New York time), when moves are biggest (v0.24; before that any time
+   Tokyo (08:00-11:59 Tokyo time, since v0.36), London (07:00-10:59 London time) or New York
+   (08:00-11:59 New York time; each an hour shorter before v0.40), when moves are biggest (v0.24; before that any time
    07:00-16:59 UTC). In the Tokyo window the Asian range is not yet complete, so only the
    previous day's high/low and swings can be swept there. It is acted on only once that
    15-minute bar has closed.
