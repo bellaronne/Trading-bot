@@ -10,6 +10,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Gold catch-up (backup) | 09:41 | see Gold catch-up below: runs the 100x cycle only if 08:52 did not | the bot's main session |
 | Forex cycle (now the sweep + FVG bot, archive, scorecard) | 16:50 | see Forex cycle, step by step | the bot's main session |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
+| Morning dashboard refresh | 06:43 South Africa time (23:43 New York the evening before), every day | see Morning dashboard refresh below: books an overnight 100x exit, then refreshes every dashboard dataset | the bot's main session |
 | Weekly review | Saturday 13:23 | the pipeline in [../AGENTS.md](../AGENTS.md) | the bot's main session |
 
 ## Dashboard
@@ -46,6 +47,13 @@ Since v0.30 (owner request 2026-12-17). The 100x attempt is checked every hour o
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. Run `python3 -m tradingbot gold-check`. If `closed` is null, stop quietly: no commit, no alert.
 3. If it closed the attempt: commit only `state/gold_experiment.json` as `gold-x: closed <YYYY-MM-DD HH:MM New York>` and push (Git section of [rules](rules.md)); run `python3 -m tradingbot.dashboard_export` and refresh the gold_summary, gold_attempts, gold_bankroll and scorecard datasets (Dashboard above); send one push notification: won, stopped or wiped, the P/L, the exit price and the bankroll. The next attempt still opens at 09:00 New York.
+
+## Morning dashboard refresh
+Since 2026-12-22 (owner request: the dashboard should be fresh every morning, the owner's time). It also books a 100x exit that happened overnight, when the hourly checks do not run.
+1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
+2. Run `python3 -m tradingbot gold-check`. If it closed the attempt, do step 3 of the Gold 100x hourly check (commit, push, one push notification).
+3. Run `python3 -m tradingbot.dashboard_export` and refresh every dataset except bt_summary, bt_curves and gold_backtest, which the weekly review refreshes (Dashboard above).
+4. Stay quiet unless step 2 closed an attempt or a step failed (then send one push notification with the error).
 
 ## Forex cycle, step by step
 The forex sleeve was retired on 2026-12-15 (owner: only gold). Since v0.29 this evening job runs the sweep + FVG bot, the archive and the scorecard; the 100x bot runs in the morning job above.
