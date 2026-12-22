@@ -100,5 +100,23 @@
     ],
     "bias": "sma3",
     "max_trades_day": 2
+  },
+  "gold_rsi": {
+    "start": 100.0,
+    "risk": 0.02,
+    "max_leverage": 10.0,
+    "mode": "trend",
+    "period": 21,
+    "low": 30.0,
+    "high": 70.0,
+    "trend_sma": null,
+    "stop_atr": 1.5,
+    "rr": 2.0,
+    "exit_mid": false,
+    "max_bars": 32,
+    "hours": null,
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "note": "Gold RSI bot on 15-minute bars (owner request 2026-12-22), sim only, its own $100. Momentum rule: long when the 21-bar RSI crosses up through 70, short when it crosses down through 30; stop 1.5x ATR(14), target 2x the stop distance, out after 8 hours. Picked from 150+ RSI rules tested: the only one positive in every half of both tests (15-minute, 75 days: $100 -> $130, 43 trades; hourly, 2.4 years: $100 -> $130). Classic buy-oversold / sell-overbought lost money on gold. Risk 2% a trade, at most 10x."
   }
 }

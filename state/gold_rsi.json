@@ -1,0 +1,22 @@
+{
+  "start": 100.0,
+  "risk": 0.02,
+  "max_leverage": 10.0,
+  "mode": "trend",
+  "period": 21,
+  "low": 30.0,
+  "high": 70.0,
+  "trend_sma": null,
+  "stop_atr": 1.5,
+  "rr": 2.0,
+  "exit_mid": false,
+  "max_bars": 32,
+  "hours": null,
+  "spread_bps": 2.0,
+  "financing": 0.025,
+  "cash": 100.0,
+  "pos": null,
+  "last_bar": "2026-12-22T14:45:00+00:00",
+  "trades": [],
+  "stopped": false
+}

@@ -715,3 +715,18 @@ def test_gold_x_friday_close():
     assert st["open"] is None
     assert gold_x.friday_cut({**pos, "time": "2026-12-17T14:00:00+00:00"}) is None                          # Thursday
     assert gold_x.friday_cut({k: v for k, v in pos.items() if k != "friday_close_ny"}) is None              # older attempt
+
+
+def test_gold_rsi_momentum_trade():
+    from tradingbot import gold_rsi as g
+    idx = pd.date_range("2026-12-01", periods=120, freq="15min", tz="UTC")
+    close = np.r_[100 + 0.05 * np.sin(np.arange(80)), 100 + 0.4 * np.arange(1, 41)]   # flat, then a strong rally
+    m15 = pd.DataFrame({"open": close - 0.1, "high": close + 0.3, "low": close - 0.3, "close": close,
+                        "volume": 1.0}, index=idx)
+    st = g.new_state({"mode": "trend", "period": 14, "low": 30, "high": 70})
+    sig = g.signals(m15, st)
+    assert sig.iloc[80:].max() == 1                                          # the rally triggers a long
+    st["last_bar"] = idx[59].isoformat()
+    g.step(st, m15, (idx[-1] + pd.Timedelta(minutes=15)).to_pydatetime())
+    assert st["trades"] and st["trades"][0]["side"] == "long" and st["trades"][0]["pnl"] > 0
+    assert g.step(g.new_state(), m15.iloc[:30])["bars"] == 0                 # too few bars: no action

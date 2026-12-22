@@ -180,6 +180,24 @@ def export_fvg():
                           for x in t[-60:]], "The sweep + FVG bot's last 60 closed trades.")
 
 
+def export_rsi():
+    """The gold RSI 15-minute bot (owner request 2026-12-22)."""
+    from .data import latest_price
+    from .gold_rsi import SYMBOL, equity, load
+    st = load()
+    px = latest_price(SYMBOL)
+    eq, t, p = equity(st, px), st["trades"], st["pos"]
+    _write("rsi_summary", [{
+        "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
+        "wins": sum(x["pnl"] > 0 for x in t), "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
+        "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
+        "stop": p["stop"] if p else None, "target": p["target"] if p else None,
+        "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
+        "state/gold_rsi.json with the latest GC=F price.")
+    _write("rsi_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")}
+                          for x in t[-60:]], "The RSI bot's last 60 closed trades.")
+
+
 def export_exposure():
     """Gold held by the gold bots together."""
     from .data import latest_price
@@ -207,6 +225,7 @@ def main():
     export_alpaca()
     export_gold()
     export_fvg()
+    export_rsi()
     export_scorecard()
     export_exposure()
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))

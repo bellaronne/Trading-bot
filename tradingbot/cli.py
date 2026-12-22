@@ -68,6 +68,8 @@ def main(argv=None):
     sub.add_parser("backtests", help="replay the gold bots' live code on past prices for the dashboard's Backtests page")
     sub.add_parser("fvg-paper", help="replay new hourly bars for the gold sweep + FVG bot (sim)")
     sub.add_parser("fvg-report", help="show the gold sweep + FVG bot")
+    sub.add_parser("rsi-paper", help="replay new 15-minute bars for the gold RSI bot (sim)")
+    sub.add_parser("rsi-report", help="show the gold RSI bot")
     fr = sub.add_parser("fx-reset", help="close all forex positions, archive the account, start a new one")
     fr.add_argument("--cash", type=float, required=True)
 
@@ -212,6 +214,13 @@ def main(argv=None):
         from .data import latest_price
         from .gold_fvg import SYMBOL, load as load_fvg, summary as fvg_summary
         print(json.dumps(fvg_summary(load_fvg(), latest_price(SYMBOL)), indent=2, default=str))
+    elif a.cmd == "rsi-paper":
+        from .gold_rsi import run_live as run_rsi
+        print(json.dumps(run_rsi(cfg.get("gold_rsi")), indent=2, default=str))
+    elif a.cmd == "rsi-report":
+        from .data import latest_price
+        from .gold_rsi import SYMBOL, load as load_rsi, summary as rsi_summary
+        print(json.dumps(rsi_summary(load_rsi(), latest_price(SYMBOL)), indent=2, default=str))
     elif a.cmd == "fx-reset":
         from .fx import SimFxBroker
         print(json.dumps(SimFxBroker().reset(a.cash), indent=2))

@@ -19,7 +19,7 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
   1. Upload each `dashboard/*.json` file with `upload_asset`.
   2. Read `datasets/<id>` with `db_get` to get its version.
   3. Merge the new `source.url` and `updated.at`, passing that version as `ifVersion`.
-- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), fvg_summary, fvg_trades (the sweep + FVG bot), scorecard (live vs test), exposure (gold held by all gold bots), bt_summary, bt_curves (the Backtests page; refreshed by the weekly review), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
+- **Dataset ids:** gold_summary, gold_attempts, gold_bankroll, gold_backtest (the gold experiment), fvg_summary, fvg_trades (the sweep + FVG bot), rsi_summary, rsi_trades (the RSI bot), scorecard (live vs test), exposure (gold held by all gold bots), bt_summary, bt_curves (the Backtests page; refreshed by the weekly review), then account, live_equity, positions, orders, backtest_curve, strategies, settings, changelog (the ETF book). Each matches `dashboard/<id>.json`. Upload up to 10 files per call.
 
 ## Alert rule
 Send one push notification only when something needs attention:
@@ -27,7 +27,7 @@ Send one push notification only when something needs attention:
 - orders were rejected, or the ETF sleeve made fewer than 2 trades on a trading day;
 - a sleeve's drawdown reaches 10%;
 - the 100x cycle did not run today (no `gold-x:` commit) or the 16:50 cycle did not (no `gold:` commit), or an attempt tripled, was stopped out (v0.35: -0.7%, about -$70) or was wiped (say which);
-- the sweep + FVG bot is 25% or more below $100, or it stopped (wiped);
+- the sweep + FVG bot or the RSI bot is 25% or more below $100, or it stopped (wiped);
 - a scorecard row turned `behind` or `review due` (compare with the last commit's scorecard; say which bot, live vs expected, and for `review due` ask the owner whether to keep it). Never switch a bot off without the owner;
 - `archive` failed, or added no 1-minute bars on a weekday;
 - a strategy or setting changed, or you fixed a bug.
@@ -63,8 +63,9 @@ The forex sleeve was retired on 2026-12-15 (owner: only gold). Since v0.29 this 
 3b. (The gold corrector bot was removed on 2026-12-17 at the owner's request; its final record is in `state/retired/gold_corrector.json`. Do not run or restore it.)
 3a. Run `python3 -m tradingbot gold-check` (as in the Gold 100x hourly check: if it closed the attempt, include `state/gold_experiment.json` in step 4's commit and send its alert).
 3c. Run `python3 -m tradingbot fvg-paper`, then `python3 -m tradingbot fvg-report`. It replays the 1-minute bars since its last run against 15-minute sweeps. Yahoo serves 7 days of 1-minute bars, so if it has not run for more than 6 days, alert the owner that bars were skipped.
+3c2. Run `python3 -m tradingbot rsi-paper`, then `python3 -m tradingbot rsi-report` (the RSI 15-minute bot, since 2026-12-22; it replays the 15-minute bars since its last run).
 3d. Run `python3 -m tradingbot archive` (saves the 1-minute and 15-minute gold bars into `state/archive/`), then `python3 -m tradingbot scorecard`.
-4. Commit only `state/gold_fvg.json`, `state/archive/` (and `state/gold_experiment.json` if step 3a closed the attempt) as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+4. Commit only `state/gold_fvg.json`, `state/gold_rsi.json`, `state/archive/` (and `state/gold_experiment.json` if step 3a closed the attempt) as `gold: daily cycle <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Gold catch-up
