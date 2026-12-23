@@ -13,10 +13,10 @@
   ],
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 100.0417,
+  "cash": 104.0506,
   "setup": null,
   "pos": null,
-  "last_bar": "2026-12-22T21:40:00+00:00",
+  "last_bar": "2026-12-23T21:40:00+00:00",
   "trades": [
     {
       "opened": "2026-12-18T07:48:00+00:00",
@@ -43,6 +43,45 @@
       "pnl": 0.91,
       "reason": "target",
       "equity_after": 100.04
+    },
+    {
+      "opened": "2026-12-23T01:32:00+00:00",
+      "closed": "2026-12-23T02:16:00+00:00",
+      "side": "short",
+      "level": "swing high",
+      "entry": 3612.6,
+      "exit": 3626.12,
+      "stop": 3626.12,
+      "target": 3585.57,
+      "pnl": -2.11,
+      "reason": "stop",
+      "equity_after": 97.83
+    },
+    {
+      "opened": "2026-12-23T02:46:00+00:00",
+      "closed": "2026-12-23T03:34:00+00:00",
+      "side": "short",
+      "level": "swing high",
+      "entry": 3623.1,
+      "exit": 3612.41,
+      "stop": 3628.45,
+      "target": 3612.41,
+      "pnl": 2.69,
+      "reason": "target",
+      "equity_after": 100.32
+    },
+    {
+      "opened": "2026-12-23T09:52:00+00:00",
+      "closed": "2026-12-23T13:45:00+00:00",
+      "side": "short",
+      "level": "Asian range high",
+      "entry": 3619.5,
+      "exit": 3598.24,
+      "stop": 3630.13,
+      "target": 3598.24,
+      "pnl": 3.87,
+      "reason": "target",
+      "equity_after": 104.05
     }
   ],
   "stopped": false,
