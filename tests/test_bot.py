@@ -730,3 +730,14 @@ def test_gold_rsi_momentum_trade():
     g.step(st, m15, (idx[-1] + pd.Timedelta(minutes=15)).to_pydatetime())
     assert st["trades"] and st["trades"][0]["side"] == "long" and st["trades"][0]["pnl"] > 0
     assert g.step(g.new_state(), m15.iloc[:30])["bars"] == 0                 # too few bars: no action
+
+
+def test_gold_rsi_trail_option():
+    from tradingbot import gold_rsi as g
+    st = g.new_state({"trail_r": 1.0, "trail_dist_r": 0.5})
+    p = {"side": 1, "entry": 100.0, "stop": 98.0, "target": 104.0, "risk": 2.0}
+    g._trail(st, p, high=101.0, low=100.5)
+    assert p["stop"] == 98.0                    # +0.5R: not yet
+    g._trail(st, p, high=103.0, low=102.0)
+    assert p["stop"] == 102.0                   # +1.5R best: stop 0.5R behind it
+    assert g.DEFAULTS["trail_r"] is None        # off in the live bot (tested 2026-12-23, lost money)

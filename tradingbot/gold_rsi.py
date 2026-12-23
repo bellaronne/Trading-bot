@@ -26,7 +26,8 @@ SYMBOL = "GC=F"
 STATE = Path("state/gold_rsi.json")
 DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 10.0, "mode": "revert", "period": 14,
             "low": 30.0, "high": 70.0, "trend_sma": None, "stop_atr": 1.5, "rr": 2.0, "exit_mid": False,
-            "max_bars": 32, "hours": None, "spread_bps": 2.0, "financing": 0.025}
+            "max_bars": 32, "hours": None, "spread_bps": 2.0, "financing": 0.025,
+            "trail_r": None, "trail_dist_r": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -114,7 +115,7 @@ def step(st: dict, m15: pd.DataFrame, now: datetime | None = None) -> dict:
             if dist > 0:
                 notional = min(st["risk"] * st["cash"] / (dist / e), st["max_leverage"] * st["cash"])
                 st["pos"] = p = {"side": d, "entry": e, "stop": e - d * dist, "target": e + d * st["rr"] * dist,
-                                 "time": t, "notional": notional, "bars": 0}
+                                 "time": t, "notional": notional, "bars": 0, "risk": dist}
                 st["cash"] = round(st["cash"] - notional * st["spread_bps"] / 10_000, 4)
                 ev.append({"filled": t, "side": "long" if d > 0 else "short", "entry": round(e, 2),
                            "stop": round(p["stop"], 2), "target": round(p["target"], 2)})
@@ -130,8 +131,25 @@ def step(st: dict, m15: pd.DataFrame, now: datetime | None = None) -> dict:
                 ev.append(_close(st, float(C[i]), t, "rsi 50"))
             elif p["bars"] >= st["max_bars"]:
                 ev.append(_close(st, float(C[i]), t, "time"))
+            else:
+                _trail(st, p, float(H[i]), float(L[i]))     # moves the stop for the next bar
         st["last_bar"] = t
     return {"bars": max(0, len(idx) - max(start, 1)), "events": ev}
+
+
+def _trail(st: dict, p: dict, high: float, low: float):
+    """Optional trailing stop: once the best price is trail_r x the risk in our favour, the stop
+    follows it trail_dist_r x the risk behind (it only tightens). Applied from the next bar."""
+    act, dist = st.get("trail_r"), st.get("trail_dist_r")
+    if not act or dist is None:
+        return
+    d, risk = p["side"], p.get("risk") or abs(p["target"] - p["entry"]) / st["rr"]
+    best = max(p.get("best", p["entry"]), high) if d > 0 else min(p.get("best", p["entry"]), low)
+    p["best"] = best
+    if d * (best - p["entry"]) >= act * risk:
+        new = best - d * dist * risk
+        if d * (new - p["stop"]) > 0:
+            p["stop"] = new
 
 
 def equity(st: dict, price: float | None) -> float:
