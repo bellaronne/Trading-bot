@@ -1,6 +1,6 @@
 {
   "start": 100.0,
-  "risk": 0.02,
+  "risk": 0.03,
   "max_leverage": 10.0,
   "mode": "trend",
   "period": 21,
@@ -16,7 +16,7 @@
   "financing": 0.025,
   "cash": 100.0,
   "pos": null,
-  "last_bar": "2026-12-23T21:30:00+00:00",
+  "last_bar": "2026-12-24T18:00:00+00:00",
   "trades": [],
   "stopped": false,
   "trail_r": null,

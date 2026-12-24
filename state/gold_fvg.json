@@ -13,10 +13,17 @@
   ],
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 104.0506,
-  "setup": null,
+  "cash": 106.6697,
+  "setup": {
+    "stage": "swept",
+    "side": 1,
+    "extreme": 3640.199951171875,
+    "level": "swing low",
+    "bars": 61,
+    "time": "2026-12-24T16:45:00+00:00"
+  },
   "pos": null,
-  "last_bar": "2026-12-23T21:40:00+00:00",
+  "last_bar": "2026-12-24T18:00:00+00:00",
   "trades": [
     {
       "opened": "2026-12-18T07:48:00+00:00",
@@ -82,6 +89,19 @@
       "pnl": 3.87,
       "reason": "target",
       "equity_after": 104.05
+    },
+    {
+      "opened": "2026-12-24T01:05:00+00:00",
+      "closed": "2026-12-24T01:43:00+00:00",
+      "side": "long",
+      "level": "swing low",
+      "entry": 3625.7,
+      "exit": 3636.28,
+      "stop": 3620.41,
+      "target": 3636.28,
+      "pnl": 2.83,
+      "reason": "target",
+      "equity_after": 106.67
     }
   ],
   "stopped": false,
@@ -114,5 +134,8 @@
   "sweep_max": null,
   "min_stop": null,
   "vol_min": null,
-  "first_only": false
+  "first_only": false,
+  "partial": null,
+  "runner_rr": 4.0,
+  "runner_stop_r": 0.0
 }
