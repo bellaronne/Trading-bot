@@ -741,3 +741,12 @@ def test_gold_rsi_trail_option():
     g._trail(st, p, high=103.0, low=102.0)
     assert p["stop"] == 102.0                   # +1.5R best: stop 0.5R behind it
     assert g.DEFAULTS["trail_r"] is None        # off in the live bot (tested 2026-12-23, lost money)
+
+
+def test_gold_x_market_closed_holiday():
+    from datetime import datetime, timezone
+    from tradingbot import gold_x
+    idx = pd.date_range("2026-12-24 12:00", periods=20, freq="5min", tz="UTC")          # trading stops Dec 24
+    bars = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}, index=idx)
+    assert gold_x.market_closed(bars, datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc))      # Christmas 09:00 NY
+    assert gold_x.market_closed(bars, datetime(2026, 12, 24, 13, 40, tzinfo=timezone.utc)) is None

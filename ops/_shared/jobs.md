@@ -39,7 +39,7 @@ Since v0.29 (owner request 2026-12-17) the **gold 100x experiment** (`tradingbot
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. If `last_cycle` in `python3 -m tradingbot gold-report` is already today's New York date, stop: never run two cycles in one day.
 3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms (started up to 9 minutes before 09:00 it waits until 09:00:00 New York), then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt if the hourly check has not already (tripled, trailed (trailing stop locked a gain), stopped (v0.35 stop at -0.7%), wiped or closed at the market) and opens today's. Since v0.30 the direction is gold's overnight move: long if gold at 09:00 is above the last daily close, short if below.
-4. Commit only `state/gold_experiment.json` as `gold-x: attempt <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md).
+4. Commit only `state/gold_experiment.json` as `gold-x: attempt <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md). If gold-paper answered `"holiday": true` (since v0.41.3: gold has not traded for 2 hours at 09:00, e.g. Christmas or New Year's Day), commit it as `gold-x: holiday <YYYY-MM-DD>` instead and send no alert: the open attempt stays open and is settled at the next real price, and no attempt is opened at a stale price. A `gold-x: holiday` commit counts as the 100x cycle having run.
 5. Apply the alert rule to the settled attempt (tripled, stopped or wiped: one push notification). If a step fails, send a push notification with the error.
 
 ## Gold 100x hourly check

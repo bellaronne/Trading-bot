@@ -233,6 +233,20 @@ def due(st: dict, now: datetime | None = None) -> str | None:
     return None
 
 
+def market_closed(bars: pd.DataFrame, now: datetime | None = None, max_age_h: float = 2.0) -> str | None:
+    """Reason text when gold has not traded for `max_age_h` hours at a weekday entry (a market
+    holiday such as Christmas or New Year's Day), else None. The open attempt stays open and
+    no new one is opened at a stale price."""
+    t = pd.Timestamp(now or datetime.now(timezone.utc))
+    b = bars.dropna(subset=["close"])
+    if b.empty:
+        return "market closed: no gold prices"
+    last = b.index[-1]
+    if (t - last).total_seconds() > max_age_h * 3600:
+        return f"market closed (holiday): last gold trade {last.isoformat()}"
+    return None
+
+
 def wait_for_entry(entry_ny: str, now: datetime | None = None, max_wait_s: int = 9 * 60) -> float:
     """Seconds to wait until today's entry time (HH:MM New York), if it is at most
     `max_wait_s` away; 0 when it has passed or is further off."""
@@ -270,6 +284,11 @@ def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = 
         bars = None
     if bars is None or bars.empty:
         bars = fetch_bars(SYMBOL, range_="5d", interval="60m", use_cache=False)
+    closed = market_closed(bars, now)
+    if closed:                                      # holiday (e.g. Christmas): no real price to trade at
+        st["last_cycle"] = ny_day(now)[0]
+        save(st)
+        return {"skipped": closed, "holiday": True, "bankroll": st["bankroll"], "open": st["open"]}
     out = cycle(st, daily, bars, latest_price(SYMBOL))
     st["last_cycle"] = ny_day(now)[0]
     save(st)
