@@ -20,7 +20,7 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    2.5%/yr financing.
 5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
    of the daily trend: long when the last completed New York day closed above its 3-day
-   average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a trailing stop (v0.31), mid-gap entries, other stop buffers and
+   average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a partial take-profit (v0.42.1, `partial`, `runner_rr`, `runner_stop_r`), a trailing stop (v0.31), mid-gap entries, other stop buffers and
    a subset of levels (`trail_*`, `entry_frac`, `stop_buffer`, `levels`).
 
 Yahoo keeps only about 30 days of 1-minute gold bars, so the test sample is small (see the
@@ -43,7 +43,7 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
             "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None,
             "sweep_min": None, "sweep_max": None, "min_stop": None,
-            "vol_min": None, "first_only": False}
+            "vol_min": None, "first_only": False, "partial": None, "runner_rr": 4.0, "runner_stop_r": 0.0}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -130,6 +130,18 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
     st["pos"] = None
     if st["cash"] <= 0:
         st["stopped"] = True
+    return rec
+
+
+def _take_part(st: dict, p: dict, t: str) -> dict:
+    """Partial take-profit (option, off): book `partial` of the trade at the rr target, then let
+    the rest run to runner_rr x the risk with its stop moved to runner_stop_r x the risk (0 = entry)."""
+    whole, d, risk = p["notional"], p["side"], p["risk"]
+    st["pos"] = {**p, "notional": whole * st["partial"]}
+    rec = _close(st, p["target"], t, "target (part)")
+    st["pos"] = {**p, "notional": whole * (1 - st["partial"]), "runner": True,
+                 "stop": p["entry"] + d * st.get("runner_stop_r", 0.0) * risk,
+                 "target": p["entry"] + d * st.get("runner_rr", 4.0) * risk}
     return rec
 
 
@@ -239,7 +251,10 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             if (L[i] <= p["stop"]) if d > 0 else (H[i] >= p["stop"]):
                 ev.append(_close(st, p["stop"], t, "trailed" if p.get("trailing") else "stop"))
             elif p["bars"] > 1 and ((H[i] >= p["target"]) if d > 0 else (L[i] <= p["target"])):
-                ev.append(_close(st, p["target"], t, "target"))
+                if st.get("partial") and not p.get("runner"):
+                    ev.append(_take_part(st, p, t))
+                else:
+                    ev.append(_close(st, p["target"], t, "runner target" if p.get("runner") else "target"))
             elif p["bars"] >= st["max_bars"]:
                 ev.append(_close(st, float(C[i]), t, "time"))
             elif _trail(st, p, float(H[i]), float(L[i])):

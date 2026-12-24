@@ -750,3 +750,16 @@ def test_gold_x_market_closed_holiday():
     bars = pd.DataFrame({"open": 1.0, "high": 1.0, "low": 1.0, "close": 1.0}, index=idx)
     assert gold_x.market_closed(bars, datetime(2026, 12, 25, 14, 0, tzinfo=timezone.utc))      # Christmas 09:00 NY
     assert gold_x.market_closed(bars, datetime(2026, 12, 24, 13, 40, tzinfo=timezone.utc)) is None
+
+
+def test_fvg_partial_take_profit():
+    from tradingbot import gold_fvg as f
+    st = {"cash": 100.0, "trades": [], "stopped": False, "financing": 0.0, "spread_bps": 0.0,
+          "partial": 0.5, "runner_rr": 4.0, "runner_stop_r": 1.0}
+    p = {"side": 1, "entry": 100.0, "stop": 99.0, "target": 102.0, "time": "2026-12-01T10:00:00+00:00",
+         "notional": 200.0, "bars": 5, "level": "swing", "risk": 1.0}
+    st["pos"] = p
+    rec = f._take_part(st, p, "2026-12-01T10:30:00+00:00")
+    assert rec["reason"] == "target (part)" and rec["pnl"] == 2.0          # half of 200 notional, +2%
+    r = st["pos"]
+    assert r["runner"] and r["notional"] == 100.0 and r["stop"] == 101.0 and r["target"] == 104.0
