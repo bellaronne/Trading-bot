@@ -1,18 +1,8 @@
-# Experiment - week ending 2026-12-19
+# Experiment - week ending 2026-12-26
 
-01_review check: pass.
+No candidates this week (see 01_review Leads).
 
-## ETF sleeve
+- ETF: no lead. decision: none (incumbent `sma_cross` + overnight QQQ/SMH stays).
+- Gold: the only open idea, the FVG leverage cap 10x -> 20x, is an owner decision. Its test (Dec 26, 75 days of 1m and 5m bars, risk 25%): 10x $155 / $135, dip 14% / 17%; 20x $221 / $159, dip 26% / 32%; both 5m halves positive at 15x-30x, second half flat or losing from 40x. decision: none (waiting for the owner).
 
-No lead this week (review.md: one quiet week, no errors, and the owner's at-least-two-trades rule shapes the book). There is no candidate and no change.
-
-decision: none - no candidate tested
-
-## Gold sleeve
-
-No lead this week. Both gold bots already changed this week at the owner's request, each tested before it went live:
-- sweep + FVG v0.33 (3-day trend filter, 120-minute gap wait, 2 trades a day): 1-minute archive $115.79 (26 trades) vs $113.01 for v0.32; 5-minute 60 days $105.71 vs $98.22; ahead in both halves, neighbouring settings also ahead (README v0.33).
-- 100x v0.35 (stop -0.7%, trail from +0.7%): 5-minute 60 days +$13.24 an attempt vs -$2.01; 1-minute +$25.68 vs +$3.53; 2.4-year hourly range +$6.95 / -$3.71 vs +$8.21 / -$9.72 (README v0.34-v0.35).
-One change per sleeve per week is used; nothing further is tested until both have live attempts under the new rules.
-
-decision: none - no candidate tested
+Other gold work this week, already recorded in the Changelog: v0.42.1 FVG exits (rejected: failed the 1m test and the second half), v0.41.2 RSI variations (rejected).
