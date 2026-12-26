@@ -1,0 +1,122 @@
+{
+  "strategy": "sma_cross",
+  "symbols": [
+    "SPY",
+    "QQQ",
+    "SMH",
+    "TLT",
+    "GLD",
+    "UUP"
+  ],
+  "risk": {
+    "max_gross": 1.0,
+    "max_position": 0.7,
+    "vol_target": 0.2,
+    "max_drawdown": 0.3,
+    "min_trade_value": 1.0,
+    "rebalance_band": 0.03
+  },
+  "fx": {
+    "strategy": "fx_carry_vix",
+    "pairs": [
+      "EUR_USD",
+      "GBP_USD",
+      "USD_JPY",
+      "AUD_USD",
+      "USD_CAD",
+      "USD_CHF",
+      "NZD_USD"
+    ],
+    "risk": {
+      "vol_target": 0.1,
+      "max_gross": 3.0,
+      "max_pair": 1.0,
+      "band": 0.25
+    },
+    "start_cash": 100.0,
+    "note": "Retired 2026-12-15 (owner: only gold). Account archived in state/."
+  },
+  "overnight": {
+    "symbols": [
+      "QQQ",
+      "SMH"
+    ],
+    "weight": 0.15,
+    "buy_hour": 15
+  },
+  "capital": {
+    "budget": 100.0,
+    "reserve": 101357.0,
+    "since": "2026-12-14T14:30:00",
+    "note": "The bot trades only `budget` dollars of the Alpaca account; the reserve (account equity - budget, measured right after the large book was closed) is never traded."
+  },
+  "gold": {
+    "stake": 100.0,
+    "leverage": 100.0,
+    "take_profit": 3.0,
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "sma": 50,
+    "trail_activate": 0.007,
+    "trail_distance": 0.0005,
+    "stop_pct": 0.007,
+    "friday_close_ny": "16:00",
+    "entry_ny": "09:00",
+    "direction": "overnight",
+    "note": "Gold 100x one-day experiment in the sim (owner request 2026-12-15). Opens at 09:00 New York (v0.29), long if gold is above the last daily close, short if below (v0.30). v0.35 (owner approved 2026-12-18): stop 0.7% against us (lose about $70, not the whole $100); trailing stop once gold is +0.7% our way (was +0.3% from v0.29, +0.2% in v0.26). v0.39 (owner approved 2026-12-21): the trail follows 0.05% behind the best price (was 0.1%), and a Friday attempt closes at 16:00 New York instead of being held over the weekend."
+  },
+  "gold_fvg": {
+    "start": 100.0,
+    "risk": 0.25,
+    "max_leverage": 20.0,
+    "rr": 2.0,
+    "min_gap_atr": 0.5,
+    "wait_fvg": 120,
+    "wait_fill": 90,
+    "max_bars": 240,
+    "session": [
+      0,
+      23
+    ],
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day. v0.36 (owner: trade all time zones): the Tokyo open (08:00-10:59 Tokyo) joins London and New York; round-the-clock trading lost money in tests. v0.38 (owner approved 2026-12-21): leverage cap 10x (was 5x). v0.40 (owner: take more trades, 2026-12-22): each window runs an hour longer (08:00-11:59 local) and an entry may wait 90 minutes for price to return to the gap (was 30): about 20% more trades in tests. v0.43 (owner request 2026-12-26): risk 25% a trade, max leverage still 10x, so the cap sets the size on almost every trade (real risk about 3-8%). 75-day tests: 1m $155 (was $132), 5m $134.5 (was $123), worst dips 14% / 17%. v0.44 (owner approved 2026-12-26): max leverage 20x (was 10x), risk 25%. 75-day tests: 1m $221 (10x $155), 5m $159 (10x $135), worst dips 26% / 32% (10x 14% / 17%); both 5m halves positive. 40x and up tested and not used: second half flat or losing.",
+    "windows": [
+      [
+        "Asia/Tokyo",
+        8,
+        11
+      ],
+      [
+        "Europe/London",
+        7,
+        10
+      ],
+      [
+        "America/New_York",
+        8,
+        11
+      ]
+    ],
+    "bias": "sma3",
+    "max_trades_day": 2
+  },
+  "gold_rsi": {
+    "start": 100.0,
+    "risk": 0.03,
+    "max_leverage": 10.0,
+    "mode": "trend",
+    "period": 21,
+    "low": 30.0,
+    "high": 70.0,
+    "trend_sma": null,
+    "stop_atr": 1.5,
+    "rr": 2.0,
+    "exit_mid": false,
+    "max_bars": 32,
+    "hours": null,
+    "spread_bps": 2.0,
+    "financing": 0.025,
+    "note": "Gold RSI bot on 15-minute bars (owner request 2026-12-22), sim only, its own $100. Momentum rule: long when the 21-bar RSI crosses up through 70, short when it crosses down through 30; stop 1.5x ATR(14), target 2x the stop distance, out after 8 hours. Picked from 150+ RSI rules tested: the only one positive in every half of both tests (15-minute, 75 days: $100 -> $130, 43 trades; hourly, 2.4 years: $100 -> $130). Classic buy-oversold / sell-overbought lost money on gold. Risk 2% a trade, at most 10x. v0.42 (owner approved 2026-12-24): risk 3% a trade (was 2%): tests $141 / $146 instead of $130 / $132, worst dips -$17 / -$35 instead of -$11 / -$22."
+  }
+}
