@@ -49,6 +49,10 @@ To use Alpaca's paper account instead of the local simulator, set `ALPACA_API_KE
 
 ## Changelog
 
+- **2026-12-28 · v0.44.1 · FVG growth search (owner: "exponential growth"). Nothing adopted.** At the live 25% / 20x, the bot already compounds: each trade uses 20x its current money. Live in the tests: 1m $217 (45 trades), 5m $137.5 (46).
+  - More trades: 3 or 4 a day, wider windows (07-12, 06-13, all day), a Sydney or New York afternoon window, a smaller minimum gap, a longer FVG wait, and no trend filter. All lost to live, most by a lot (all day: 5m $34; no trend filter: 5m $14). The edge only exists in the opening hours.
+  - Better trades: rr 1.5/2.5/3, gap 0.7/1.0, stop buffer 0.5/1.5, mid-gap entry, minimum stop, sweep volume, first sweep only, sma5 or sma3+open bias, no swing levels, partial take-profit, wait_fill 105/120/150. None beat live on both tests and both halves. Closest: partial 0.5 at 2R with a runner to 4R (5m $153, but 5m 2nd half -$1.9 vs +$13.2), wait_fill 120 (5m $156, but 1m $213.5 vs $217).
+  - At 20x, small setting changes swing results a lot (e.g. stop buffer 0.5: 1m $129 vs $217), on about 45 trades. The tests are short, so the next real gain should come from more live data, not more tuning. Re-test the closest two when the archive holds 3 months of 1-minute bars.
 - **2026-12-26 · v0.44 · FVG bot leverage cap 20x (owner approved).** With risk at 25%, the cap sets each trade's size. 75-day tests:
 
   | Cap | 1m | 5m | Worst dip (1m / 5m) |
