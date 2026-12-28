@@ -1,7 +1,7 @@
 {
   "start": 100.0,
-  "risk": 0.02,
-  "max_leverage": 10.0,
+  "risk": 0.25,
+  "max_leverage": 20.0,
   "rr": 2.0,
   "min_gap_atr": 0.5,
   "wait_fvg": 120,
@@ -13,17 +13,10 @@
   ],
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 106.6697,
-  "setup": {
-    "stage": "swept",
-    "side": 1,
-    "extreme": 3640.199951171875,
-    "level": "swing low",
-    "bars": 61,
-    "time": "2026-12-24T16:45:00+00:00"
-  },
+  "cash": 94.337,
+  "setup": null,
   "pos": null,
-  "last_bar": "2026-12-24T18:00:00+00:00",
+  "last_bar": "2026-12-28T21:40:00+00:00",
   "trades": [
     {
       "opened": "2026-12-18T07:48:00+00:00",
@@ -102,6 +95,58 @@
       "pnl": 2.83,
       "reason": "target",
       "equity_after": 106.67
+    },
+    {
+      "opened": "2026-12-27T23:01:00+00:00",
+      "closed": "2026-12-27T23:34:00+00:00",
+      "side": "long",
+      "level": "swing low",
+      "entry": 3650.2,
+      "exit": 3638.93,
+      "stop": 3638.93,
+      "target": 3672.75,
+      "pnl": -7.02,
+      "reason": "stop",
+      "equity_after": 99.22
+    },
+    {
+      "opened": "2026-12-28T00:27:00+00:00",
+      "closed": "2026-12-28T00:58:00+00:00",
+      "side": "long",
+      "level": "swing low",
+      "entry": 3634.1,
+      "exit": 3646.12,
+      "stop": 3628.09,
+      "target": 3646.12,
+      "pnl": 6.16,
+      "reason": "target",
+      "equity_after": 104.99
+    },
+    {
+      "opened": "2026-12-28T08:42:00+00:00",
+      "closed": "2026-12-28T12:11:00+00:00",
+      "side": "long",
+      "level": "swing low",
+      "entry": 3614.0,
+      "exit": 3607.97,
+      "stop": 3607.97,
+      "target": 3626.06,
+      "pnl": -3.95,
+      "reason": "stop",
+      "equity_after": 100.63
+    },
+    {
+      "opened": "2026-12-28T14:12:00+00:00",
+      "closed": "2026-12-28T18:11:00+00:00",
+      "side": "long",
+      "level": "Asian range low",
+      "entry": 3611.4,
+      "exit": 3601.6,
+      "stop": 3591.86,
+      "target": 3650.48,
+      "pnl": -5.89,
+      "reason": "time",
+      "equity_after": 94.34
     }
   ],
   "stopped": false,
