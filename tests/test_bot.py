@@ -599,12 +599,23 @@ def test_gold_x_overnight_direction_and_hourly_check():
     assert st["bankroll"] == round(100 + rec["pnl"], 2) and rec["pnl"] > 0
 
 
-def test_gold_x_waits_for_the_0900_entry():
+def test_gold_x_enters_on_the_0900_bar_open():
+    """v0.45: Yahoo lags ~10 minutes, so the entry is the 09:00 1-minute bar's open once it is
+    published, not the latest (08:50) price; a still-forming bar (odd seconds) does not count."""
     from datetime import datetime, timezone
+    import pandas as pd
     from tradingbot import gold_x
-    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 13, 52, tzinfo=timezone.utc)) == 480   # 08:52 NY
-    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 14, 1, tzinfo=timezone.utc)) == 0     # past it
-    assert gold_x.wait_for_entry("09:00", datetime(2026, 12, 18, 12, 0, tzinfo=timezone.utc)) == 0     # 2 h early
+    at = gold_x.entry_time("09:00", datetime(2026, 12, 18, 14, 12, tzinfo=timezone.utc))
+    assert at == pd.Timestamp("2026-12-18 14:00", tz="UTC")                          # 09:00 New York
+    idx = pd.DatetimeIndex(["2026-12-18 13:49", "2026-12-18 13:50:30"], tz="UTC")
+    early = pd.DataFrame({"open": [10.0, 11.0], "close": [10.0, 11.0]}, index=idx)
+    assert gold_x.entry_bar(early, at) is None                                       # not published yet
+    idx = pd.DatetimeIndex(["2026-12-18 13:59", "2026-12-18 14:00", "2026-12-18 14:01"], tz="UTC")
+    m1 = pd.DataFrame({"open": [10.0, 12.0, 13.0], "close": [11.0, 12.5, 13.5]}, index=idx)
+    assert gold_x.entry_bar(m1, at) == (pd.Timestamp("2026-12-18 14:00", tz="UTC"), 12.0)
+    late = m1.drop(m1.index[:2])
+    late.index = late.index + pd.Timedelta(minutes=9)                                  # first bar 14:10
+    assert gold_x.entry_bar(late, at) is None                                        # too far from 09:00
 
 
 def test_backtest_stats_curve_and_drop():

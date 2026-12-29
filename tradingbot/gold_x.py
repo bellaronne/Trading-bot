@@ -11,9 +11,11 @@ Each trading day one attempt stakes $100 on gold (Yahoo GC=F) at 100x leverage:
   follows the best price 0.1% behind it, so a winning day locks its gain
   (outcome "trailed");
 - since v0.29 (owner request) the attempt opens at 09:00 New York, the US
-  open, and is settled at the next weekday's 09:00 run (was 16:50);
+  open, and is settled at the next weekday's 09:00 run (was 16:50); since v0.45
+  at the open of the 09:00 1-minute bar (Yahoo's feed lags ~10 minutes, so the
+  latest price at 09:00 was the 08:50 one), with that bar part of the path;
 - otherwise closed at the next daily cycle at the market.
-Exits are checked on 5-minute bars after entry (hourly if those are missing).
+Exits are checked on 1-minute bars after entry (v0.45; 5-minute bars before, hourly if missing).
 When one bar touches both, the stop is assumed to come first; when a bar sets
 a new best price, a fall to the new trailing level in the same bar counts as
 hit (conservative). Attempts opened before v0.26 keep the old rule. Costs: 2 bp
@@ -187,13 +189,28 @@ def check(st: dict, bars: pd.DataFrame, price: float, now: datetime | None = Non
     return rec
 
 
+def path_bars(since: str | pd.Timestamp) -> pd.DataFrame:
+    """The price path an open attempt is settled on: full 1-minute bars (v0.45; 5-minute bars
+    let the 0.05% trailing stop ride further than it could), else 5-minute bars when the
+    1-minute ones (Yahoo keeps 7 days) do not reach back to `since`."""
+    from .data import fetch_bars
+    try:
+        m1 = fetch_bars(SYMBOL, range_="7d", interval="1m", use_cache=False).dropna(subset=["close"])
+        m1 = m1[m1.index.second == 0]
+        if len(m1) and m1.index[0] <= pd.Timestamp(since):
+            return m1
+    except Exception:
+        pass
+    return fetch_bars(SYMBOL, range_="5d", interval="5m", use_cache=False)
+
+
 def run_check(cfg: dict | None = None) -> dict:
-    """Hourly: settle the open attempt as soon as an exit has been hit (5-minute bars)."""
-    from .data import fetch_bars, latest_price
+    """Hourly: settle the open attempt as soon as an exit has been hit (1-minute bars)."""
+    from .data import latest_price
     st = load(cfg=cfg)
     if not st["open"]:
         return {"closed": None, "open": None, "bankroll": st["bankroll"]}
-    bars = fetch_bars(SYMBOL, range_="5d", interval="5m", use_cache=False)
+    bars = path_bars(st["open"]["time"])
     rec = check(st, bars, latest_price(SYMBOL))
     if rec:
         save(st)
@@ -247,21 +264,31 @@ def market_closed(bars: pd.DataFrame, now: datetime | None = None, max_age_h: fl
     return None
 
 
-def wait_for_entry(entry_ny: str, now: datetime | None = None, max_wait_s: int = 9 * 60) -> float:
-    """Seconds to wait until today's entry time (HH:MM New York), if it is at most
-    `max_wait_s` away; 0 when it has passed or is further off."""
+def entry_time(entry_ny: str, now: datetime | None = None) -> pd.Timestamp:
+    """Today's entry time (HH:MM New York) as a UTC timestamp."""
     t = pd.Timestamp(now or datetime.now(timezone.utc)).tz_convert("America/New_York")
     hh, mm = (int(x) for x in entry_ny.split(":"))
-    gap = (t.normalize() + pd.Timedelta(hours=hh, minutes=mm) - t).total_seconds()
-    return gap if 0 < gap <= max_wait_s else 0.0
+    return (t.normalize() + pd.Timedelta(hours=hh, minutes=mm)).tz_convert("UTC")
 
 
-def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = True) -> dict:
+def entry_bar(m1: pd.DataFrame, at: pd.Timestamp, max_late_min: int = 5) -> tuple[pd.Timestamp, float] | None:
+    """(time, open) of the 1-minute bar an attempt opens on: the first full minute at or after
+    `at`, at most `max_late_min` minutes later; None while Yahoo has not published it. v0.45:
+    Yahoo's gold feed lags about 10 minutes, so the latest price at 09:00 was the 08:50 one."""
+    b = m1.dropna(subset=["open"])
+    b = b[(b.index.second == 0) & (b.index >= at) & (b.index <= at + pd.Timedelta(minutes=max_late_min))]
+    return (b.index[0], float(b["open"].iloc[0])) if len(b) else None
+
+
+def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = True,
+             max_wait_s: int = 540) -> dict:
     """Fetch prices and run one cycle against state/gold_experiment.json. Safe to call
-    again: a second call on the same New York day does nothing. Started up to 9
-    minutes before the entry time (09:00 New York), it waits for it."""
+    again: a second call on the same New York day does nothing. Since v0.45 the attempt opens
+    at the open of the 09:00 New York 1-minute bar (as in the backtest), which Yahoo publishes
+    about 10 minutes later; until then it waits up to `max_wait_s`, then gives up without
+    marking the day done, so a later run (the 09:41 catch-up) opens it."""
     import time
-    from .data import fetch_bars, latest_price
+    from .data import fetch_bars
     st = load(cfg=cfg)
     for k, v in DEFAULTS.items():          # settings added in later versions
         st.setdefault(k, v)
@@ -269,15 +296,8 @@ def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = 
         if cfg and k in cfg:
             st[k] = cfg[k]
     why = due(st, now)
-    if not why and wait and not now:
-        pause = wait_for_entry(st["entry_ny"])
-        if pause:
-            time.sleep(pause)
     if why:
         return {"skipped": why, "bankroll": st["bankroll"], "open": st["open"]}
-    daily = fetch_bars(SYMBOL, range_="1y", interval="1d", use_cache=False)["close"]
-    today = pd.Timestamp.now(tz="UTC").normalize()
-    daily = daily[daily.index < today]              # completed daily bars only
     try:
         bars = fetch_bars(SYMBOL, range_="5d", interval="5m", use_cache=False)
     except Exception:
@@ -289,7 +309,22 @@ def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = 
         st["last_cycle"] = ny_day(now)[0]
         save(st)
         return {"skipped": closed, "holiday": True, "bankroll": st["bankroll"], "open": st["open"]}
-    out = cycle(st, daily, bars, latest_price(SYMBOL))
+    at = entry_time(st["entry_ny"], now)
+    deadline = time.time() + (max_wait_s if wait and not now else 0)
+    while True:
+        bar = entry_bar(fetch_bars(SYMBOL, range_="1d", interval="1m", use_cache=False), at)
+        if bar or time.time() >= deadline:
+            break
+        time.sleep(20)
+    if not bar:
+        return {"skipped": f"the {st['entry_ny']} New York 1-minute bar is not published yet (Yahoo lags "
+                           "about 10 minutes): run again after it", "bankroll": st["bankroll"], "open": st["open"]}
+    ts, price = bar
+    daily = fetch_bars(SYMBOL, range_="1y", interval="1d", use_cache=False)["close"]
+    daily = daily[daily.index < ts.normalize()]     # completed daily bars only
+    t0 = (ts - pd.Timedelta(seconds=1)).to_pydatetime()      # the 09:00 bar is part of the new path
+    path = path_bars(st["open"]["time"]) if st["open"] else bars
+    out = cycle(st, daily, path[path.index < ts], price, t0)
     st["last_cycle"] = ny_day(now)[0]
     save(st)
     return out

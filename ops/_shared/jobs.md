@@ -5,9 +5,9 @@ Each job is a scheduled task. Times are New York time, weekdays unless noted. Th
 | Job | When | Runs | Session |
 |---|---|---|---|
 | ETF cycle | 09:35-15:35 hourly | `python3 -m tradingbot paper --broker alpaca`, then `report`. The 15:35 run buys the overnight sleeve and the 09:35 run sells it, at least 2 trades a day. | fresh |
-| Gold 100x cycle | 08:52 (the bot waits and opens at 09:00) | see Gold 100x cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
+| Gold 100x cycle | 09:12 (since v0.45; the bot opens at the 09:00 bar's open, which Yahoo publishes about 10 minutes late) | see Gold 100x cycle, step by step | the bot's main session (fresh sessions cannot push the state) |
 | Gold 100x hourly check | 10:20-16:20 hourly | see Gold 100x hourly check below: closes the open attempt as soon as its stop, trailing stop or triple price is hit | the bot's main session |
-| Gold catch-up (backup) | 09:41 | see Gold catch-up below: runs the 100x cycle only if 08:52 did not | the bot's main session |
+| Gold catch-up (backup) | 09:41 | see Gold catch-up below: runs the 100x cycle only if 09:12 did not | the bot's main session |
 | Forex cycle (now the sweep + FVG bot, archive, scorecard) | 16:50 | see Forex cycle, step by step | the bot's main session |
 | Daily health and dashboard | 17:07 | `python3 -m tradingbot.dashboard_export`, uploads `dashboard/*.json` to the dashboard artifact, runs both reports | the bot's main session |
 | Morning dashboard refresh | 06:43 South Africa time (23:43 New York the evening before), every day | see Morning dashboard refresh below: books an overnight 100x exit, then refreshes every dashboard dataset | the bot's main session |
@@ -38,7 +38,7 @@ Otherwise stay quiet.
 Since v0.29 (owner request 2026-12-17) the **gold 100x experiment** (`tradingbot/gold_x.py`, state in `state/gold_experiment.json`) opens its attempt at 09:00 New York, the US open.
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`.
 2. If `last_cycle` in `python3 -m tradingbot gold-report` is already today's New York date, stop: never run two cycles in one day.
-3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms (started up to 9 minutes before 09:00 it waits until 09:00:00 New York), then `python3 -m tradingbot gold-report`. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt if the hourly check has not already (tripled, trailed (trailing stop locked a gain), stopped (v0.35 stop at -0.7%), wiped or closed at the market) and opens today's. Since v0.30 the direction is gold's overnight move: long if gold at 09:00 is above the last daily close, short if below.
+3. Run `python3 -m tradingbot gold-paper` with a Bash timeout of 600000 ms, then `python3 -m tradingbot gold-report`. Since v0.45 the attempt opens at the open of the 09:00 New York 1-minute bar, with that bar part of its path (as in the backtest): Yahoo's gold feed lags about 10 minutes, so before v0.45 the "09:00" price was really the 08:50 one. Started before the bar is published, gold-paper waits up to 9 minutes for it; if it answers `skipped` with "not published yet", nothing was saved: leave it, and the 09:41 catch-up opens the attempt at the same 09:00 open. The bot itself refuses a second attempt on the same New York day and does nothing at weekends, so a rerun is safe. Each cycle settles the previous attempt if the hourly check has not already (tripled, trailed (trailing stop locked a gain), stopped (v0.35 stop at -0.7%), wiped or closed at the market) and opens today's. Since v0.30 the direction is gold's overnight move: long if gold at 09:00 is above the last daily close, short if below.
 4. Commit only `state/gold_experiment.json` as `gold-x: attempt <YYYY-MM-DD>`, then push, following the Git section of [rules](rules.md). If gold-paper answered `"holiday": true` (since v0.41.3: gold has not traded for 2 hours at 09:00, e.g. Christmas or New Year's Day), commit it as `gold-x: holiday <YYYY-MM-DD>` instead and send no alert: the open attempt stays open and is settled at the next real price, and no attempt is opened at a stale price. A `gold-x: holiday` commit counts as the 100x cycle having run.
 5. Apply the alert rule to the settled attempt (tripled, stopped or wiped: one push notification). If a step fails, send a push notification with the error.
 
@@ -69,7 +69,7 @@ The forex sleeve was retired on 2026-12-15 (owner: only gold). Since v0.29 this 
 5. If a step fails, send a push notification with the error. Otherwise stay quiet; the 17:07 health check reports.
 
 ## Gold catch-up
-The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if `git log -1 --format=%s -- state/gold_experiment.json` does not say `gold-x: attempt <today's New York date>` and the bot's `last_cycle` in `python3 -m tradingbot gold-report` is not today, run Gold 100x cycle steps 3-4 now and send a push notification saying the 09:00 run was missed and the attempt was opened late (give the time). Otherwise do nothing and stay quiet.
+The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if `git log -1 --format=%s -- state/gold_experiment.json` does not say `gold-x: attempt <today's New York date>` and the bot's `last_cycle` in `python3 -m tradingbot gold-report` is not today, run Gold 100x cycle steps 3-4 now and send a push notification saying the 09:12 run was missed (since v0.45 the attempt still opens at the 09:00 bar's open, so say only that the run was late). Otherwise do nothing and stay quiet.
 
 ## Daily health check, step by step
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
