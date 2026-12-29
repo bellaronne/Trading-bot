@@ -175,7 +175,7 @@ def export_fvg():
     from .data import latest_price
     from .events import in_window
     from .gold_fvg import SYMBOL, equity, load
-    st = load()
+    st = load(cfg=config.load().get("gold_fvg"))      # with its live settings, not the defaults
     px = latest_price(SYMBOL)
     eq, t, p, su = equity(st, px), st["trades"], st["pos"], st["setup"]
     _write("fvg_summary", [{
@@ -195,7 +195,7 @@ def export_rsi():
     """The gold RSI 15-minute bot (owner request 2026-12-22)."""
     from .data import latest_price
     from .gold_rsi import SYMBOL, equity, load
-    st = load()
+    st = load(cfg=config.load().get("gold_rsi"))      # with its live settings, not the defaults
     px = latest_price(SYMBOL)
     eq, t, p = equity(st, px), st["trades"], st["pos"]
     _write("rsi_summary", [{
@@ -205,6 +205,8 @@ def export_rsi():
         "stop": p["stop"] if p else None, "target": p["target"] if p else None,
         "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
         "state/gold_rsi.json with the latest GC=F price. start = the money it was last given (capital, v0.47), pnl since then; zar at the account's fixed rate.")
+    _write("rsi_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")}
+                          for x in t[-60:]], "The RSI bot's last 60 closed trades.")
 
 
 def export_account(etf: float | None):
@@ -214,7 +216,7 @@ def export_account(etf: float | None):
     from .gold_rsi import equity as eq_r, load as load_r
     cfg = config.load()
     a, r, px = cfg.get("account") or {}, _rate(), latest_price(SYMBOL)
-    f, s = load_f(), load_r()
+    f, s = load_f(cfg=cfg.get("gold_fvg")), load_r(cfg=cfg.get("gold_rsi"))
     rows = [{"sleeve": n, "usd": u, "usd_start": c, "zar": u * r, "zar_start": c * r, "pnl_zar": (u - c) * r, "stopped": k}
             for n, u, c, k in (("Sweep + FVG bot", eq_f(f, px), f.get("capital", f["start"]), f["stopped"]),
                                ("RSI bot", eq_r(s, px), s.get("capital", s["start"]), s["stopped"]),
@@ -225,8 +227,6 @@ def export_account(etf: float | None):
                  "since": a.get("since"), "zar_per_usd": r, "as_of": NOW})
     _write("account_zar", rows, "The whole account in rand (v0.47): each sleeve's value now (gold bots at the latest GC=F price, ETF book from Alpaca) "
            "against the money it was given, converted at the fixed rate in tradingbot.json (account.zar_per_usd). The 100x bot is paused and holds none of it.")
-    _write("rsi_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")}
-                          for x in t[-60:]], "The RSI bot's last 60 closed trades.")
 
 
 def export_exposure():
