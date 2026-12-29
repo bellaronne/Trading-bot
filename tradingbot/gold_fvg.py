@@ -360,7 +360,8 @@ def equity(st: dict, price: float | None) -> float:
 
 def summary(st: dict, price: float | None = None) -> dict:
     t, p, su = st["trades"], st["pos"], st["setup"]
-    return {"equity": equity(st, price), "start": st["start"], "trades": len(t),
+    return {"equity": equity(st, price), "start": st["start"], "capital": st.get("capital", st["start"]),
+            "capital_since": st.get("capital_since"), "trades": len(t),
             "wins": sum(x["pnl"] > 0 for x in t), "losses": sum(x["pnl"] <= 0 for x in t),
             "win_rate": round(sum(x["pnl"] > 0 for x in t) / len(t), 3) if t else None,
             "position": ({k: (round(v, 2) if isinstance(v, float) else v) for k, v in p.items()} if p else None),
