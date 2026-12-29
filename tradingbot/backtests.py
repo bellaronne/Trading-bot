@@ -133,12 +133,12 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     m1x = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
     m1x = m1x[m1x.index.second == 0]
     for bars, over, worst, bot, name, note in (
-            (hourly, {}, False, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, best case", note_h),
-            (hourly, {}, True, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, worst case", note_h),
+            (hourly, {}, False, "100x bot", "v0.39 rule (paused since v0.47): stop 0.7%, trail +0.7%/0.05%, Friday close, best case", note_h),
+            (hourly, {}, True, "100x bot", "v0.39 rule (paused since v0.47): stop 0.7%, trail +0.7%/0.05%, Friday close, worst case", note_h),
             (hourly, old, False, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, best case", note_h),
             (hourly, old, True, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, worst case", note_h),
-            (m1x, {}, False, "100x bot, 1-minute check", "Live v0.39 (1-minute, archived bars)", note_1),
-            (m5, {}, False, "100x bot, 5-minute check", "Live v0.39 (5-minute, 60 days)", note_5),
+            (m1x, {}, False, "100x bot, 1-minute check", "v0.39 rule, paused (1-minute, archived bars)", note_1),
+            (m5, {}, False, "100x bot, 5-minute check", "v0.39 rule, paused (5-minute, 60 days)", note_5),
             (m5, old, False, "100x bot, 5-minute check", "Old v0.30: stop 1%, trail from +0.3% (5-minute)", note_5),
             (m5, {"trail_distance": 0.001, "friday_close_ny": None}, False, "100x bot, 5-minute check",
              "v0.35: trail 0.1% behind, held over weekends (5-minute)", note_5),
@@ -154,14 +154,15 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
 
     m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
-    LN = {"session": [7, 16], "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]]}   # before v0.36
+    OLD = {"risk": 0.25, "max_leverage": 20.0, "loss_limit": None}   # v0.44-v0.46 sizing
     for bars, mins, over, name, note in (
-            (m1, 1, {}, "Live v0.46: Tokyo, London and New York, 25% risk capped at 20x, 1-minute entries",
-             "Its own $100; only as far back as the archived 1-minute bars go."),
-            (m1, 1, LN, "London and New York only (as before v0.36), 1-minute entries", "The rule before v0.36."),
-            (m5, 5, {}, "Live v0.46 rule on 5-minute entries (60 days)",
+            (m1, 1, {}, "Live v0.47: Tokyo, London and New York, 1% risk a trade (at most 5x), 1-minute entries",
+             "$100 for the test (the live bot has $18.66); only as far back as the archived 1-minute bars go."),
+            (m1, 1, OLD, "v0.44-v0.46 sizing: 25% risk capped at 20x, 1-minute entries",
+             "The same trades sized as before the owner chose to minimise losses (v0.47)."),
+            (m5, 5, {}, "Live v0.47 rule on 5-minute entries (60 days)",
              "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
-            (m5, 5, LN, "London and New York only on 5-minute entries (60 days)", "The rule before v0.36, 5-minute bars.")):
+            (m5, 5, OLD, "v0.44-v0.46 sizing on 5-minute entries (60 days)", "The sizing before v0.47, 5-minute bars.")):
         st = fvg_replay(bars, m15, over, mins)
         t = st["trades"]
         row, c = _stats("Sweep + FVG bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"], note)
@@ -169,12 +170,14 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
         curves += c
 
     from . import gold_rsi
-    rs = gold_rsi.replay(m15[m15.index.second == 0], _cfg("gold_rsi"))
-    t = rs["trades"]
-    row, c = _stats("RSI bot", "Live v0.42: RSI(21) momentum, 15-minute bars", [x["pnl"] for x in t],
-                    [x["closed"][:10] for x in t], rs["start"], "In-sample: the rule was picked on these bars.")
-    summary.append(row)
-    curves += c
+    for over, name in (({}, "Live v0.47: RSI(21) momentum, 1% risk a trade, 15-minute bars"),
+                       ({"risk": 0.03, "max_leverage": 10.0, "loss_limit": None}, "v0.42-v0.46 sizing: 3% risk a trade")):
+        rs = gold_rsi.replay(m15[m15.index.second == 0], {**_cfg("gold_rsi"), **over})
+        t = rs["trades"]
+        row, c = _stats("RSI bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], rs["start"],
+                        "In-sample: the rule was picked on these bars.")
+        summary.append(row)
+        curves += c
 
     src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, 5-minute 60 days, archived 1-minute)."
     _write("bt_summary", summary, src)

@@ -18,6 +18,25 @@ from .strategies import STRATEGIES, get_strategy
 STATE = "data/paper_account.json"
 
 
+def set_capital(st: dict, usd: float, when: str, note: str = "") -> dict:
+    """v0.47: give a gold sim bot `usd` dollars (owner decision). The difference to its cash is
+    recorded in `flows` as a deposit (+) or withdrawal (-), its trades are kept, `capital` (the base
+    of its loss limit) becomes `usd`, and a bot stopped at its loss limit starts again from the next bar."""
+    if not usd > 0:
+        raise SystemExit("capital must be a positive number of dollars")
+    if st.get("pos"):
+        raise SystemExit("the bot has an open trade: set its capital once it is flat")
+    flow = {"time": when, "amount": round(usd - st["cash"], 4), "cash_before": round(st["cash"], 4),
+            "cash_after": usd, "note": note}
+    st.setdefault("flows", []).append(flow)
+    st["cash"], st["capital"], st["capital_since"] = usd, usd, when
+    if st.get("stopped"):                  # skip the bars it sat out: no trading them in hindsight
+        st["stopped"], st["last_bar"] = False, when
+        if "setup" in st:
+            st["setup"] = None
+    return flow
+
+
 def _common(p):
     p.add_argument("--symbols", help="comma separated tickers (default: tradingbot.json)")
     p.add_argument("--strategy", choices=sorted(STRATEGIES), help="default: tradingbot.json")
@@ -65,6 +84,10 @@ def main(argv=None):
     sub.add_parser("gold-check", help="close the open 100x attempt early if its stop, trailing stop or target was hit")
     sub.add_parser("archive", help="save the 1-minute and 15-minute gold bars Yahoo serves now into state/archive")
     sub.add_parser("scorecard", help="live gold bot results vs their tests")
+    cp = sub.add_parser("capital", help="set a gold sim bot's money (owner decision): records the deposit or withdrawal, keeps its trades")
+    cp.add_argument("bot", choices=["fvg", "rsi"])
+    cp.add_argument("usd", type=float)
+    cp.add_argument("--note", default="")
     rc = sub.add_parser("reconcile", help="replay each gold bot on the same bars and compare with its live trades")
     rc.add_argument("--days", type=int, default=7)
     sub.add_parser("backtests", help="replay the gold bots' live code on past prices for the dashboard's Backtests page")
@@ -210,6 +233,14 @@ def main(argv=None):
             print(f"{r['bot']:32s} {r['measure']:8s} expected {r['expected']:.0%} live {live:>5s} "
                   f"n {r['n']:3d} range {r['low']:.0%}-{r['high']:.0%} P/L {r['pnl']:+8.2f}  {r['status']}"
                   + (f" ({r['review']})" if r["review"] else ""))
+    elif a.cmd == "capital":
+        from datetime import datetime, timezone
+        from . import gold_fvg, gold_rsi
+        mod, key = {"fvg": (gold_fvg, "gold_fvg"), "rsi": (gold_rsi, "gold_rsi")}[a.bot]
+        st = mod.load(cfg=cfg.get(key))
+        flow = set_capital(st, a.usd, datetime.now(timezone.utc).isoformat(timespec="seconds"), a.note)
+        mod.save(st)
+        print(json.dumps(flow))
     elif a.cmd == "reconcile":
         from .backtests import reconcile
         for r in reconcile(a.days):

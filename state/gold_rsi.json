@@ -1,7 +1,7 @@
 {
   "start": 100.0,
-  "risk": 0.03,
-  "max_leverage": 10.0,
+  "risk": 0.01,
+  "max_leverage": 5.0,
   "mode": "trend",
   "period": 21,
   "low": 30.0,
@@ -14,11 +14,23 @@
   "hours": null,
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 100.0,
+  "cash": 18.66,
   "pos": null,
-  "last_bar": "2026-12-28T21:30:00+00:00",
+  "last_bar": "2026-12-29T13:15:00+00:00",
   "trades": [],
   "stopped": false,
   "trail_r": null,
-  "trail_dist_r": null
+  "trail_dist_r": null,
+  "loss_limit": 0.1,
+  "flows": [
+    {
+      "time": "2026-12-29T13:33:18+00:00",
+      "amount": -81.34,
+      "cash_before": 100.0,
+      "cash_after": 18.66,
+      "note": "owner 2026-12-29: whole account R1000 at R17.8668/$, a third each; withdraws the rest"
+    }
+  ],
+  "capital": 18.66,
+  "capital_since": "2026-12-29T13:33:18+00:00"
 }

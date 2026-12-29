@@ -17,8 +17,10 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
 3. Stop just beyond the sweep's extreme (plus one average 1-minute range); target 2x the risk;
    out after 4 hours otherwise. The stop is assumed first when one minute touches both.
 4. Size: risk a share of the bankroll to the stop, capped at a leverage (both in tradingbot.json; since v0.44 25% and 20x,
-   so the cap sets the size on almost every trade). Costs 2 bp per fill and 2.5%/yr financing. Since v0.46 a bar that opens
-   beyond the stop fills at its open, and with `friday_close_ny` nothing is held or left working over the weekend.
+   so the cap sets the size on almost every trade; since v0.47 1% and 5x, owner: minimise losses). Costs 2 bp per fill and
+   2.5%/yr financing. Since v0.46 a bar that opens beyond the stop fills at its open, and with `friday_close_ny` nothing is
+   held or left working over the weekend. Since v0.47 the bot stops (`stopped`) once it is `loss_limit` below its `capital`,
+   the money it was last given (`python3 -m tradingbot capital`), and waits for the owner.
 5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
    of the daily trend: long when the last completed New York day closed above its 3-day
    average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a partial take-profit (v0.42.1, `partial`, `runner_rr`, `runner_stop_r`), a trailing stop (v0.31), mid-gap entries, other stop buffers and
@@ -43,7 +45,7 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
             "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None,
-            "sweep_min": None, "sweep_max": None, "min_stop": None, "max_stop": None, "friday_close_ny": None,
+            "sweep_min": None, "sweep_max": None, "min_stop": None, "max_stop": None, "friday_close_ny": None, "loss_limit": None,
             "vol_min": None, "first_only": False, "partial": None, "runner_rr": 4.0, "runner_stop_r": 0.0}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
@@ -130,9 +132,15 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
            "target": round(p["target"], 2), "pnl": round(pnl, 2), "reason": reason, "equity_after": round(st["cash"], 2)}
     st["trades"].append(rec)
     st["pos"] = None
-    if st["cash"] <= 0:
+    if st["cash"] <= 0 or below_limit(st):
         st["stopped"] = True
     return rec
+
+
+def below_limit(st: dict) -> bool:
+    """v0.47 (owner: minimise losses): True once cash is `loss_limit` or more below the bot's `capital`."""
+    lim = st.get("loss_limit")
+    return bool(lim) and st["cash"] <= st.get("capital", st["start"]) * (1 - lim)
 
 
 def _take_part(st: dict, p: dict, t: str) -> dict:

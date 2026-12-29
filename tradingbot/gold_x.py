@@ -21,6 +21,10 @@ a new best price, a fall to the new trailing level in the same bar counts as
 hit (conservative). Attempts opened before v0.26 keep the old rule. Costs: 2 bp
 per side of notional and 2.5%/yr financing on notional while held.
 
+Since v0.47 (owner 2026-12-29: minimise losses, R1000 account) the bot is paused with `paused`
+in tradingbot.json: no new attempts (an open one would still be closed by gold-check at its stop,
+trailing stop, target or the Friday close).
+
 Every attempt starts from a fresh $100 stake. The bankroll is $100 plus the
 sum of every attempt's profit or loss, so a refill after a wipe-out counts
 as a loss. 20-year backtest: tripled ~5% of days, wiped ~23%, average result
@@ -295,6 +299,9 @@ def run_live(cfg: dict | None = None, now: datetime | None = None, wait: bool = 
     for k in RULE_KEYS:
         if cfg and k in cfg:
             st[k] = cfg[k]
+    if cfg and cfg.get("paused"):
+        return {"skipped": "paused by the owner (v0.47, 2026-12-29: minimise losses)", "paused": True,
+                "bankroll": st["bankroll"], "open": st["open"]}
     why = due(st, now)
     if why:
         return {"skipped": why, "bankroll": st["bankroll"], "open": st["open"]}

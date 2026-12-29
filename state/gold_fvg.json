@@ -1,7 +1,7 @@
 {
   "start": 100.0,
-  "risk": 0.25,
-  "max_leverage": 20.0,
+  "risk": 0.01,
+  "max_leverage": 5.0,
   "rr": 2.0,
   "min_gap_atr": 0.5,
   "wait_fvg": 120,
@@ -13,10 +13,10 @@
   ],
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 94.337,
+  "cash": 18.66,
   "setup": null,
   "pos": null,
-  "last_bar": "2026-12-28T21:40:00+00:00",
+  "last_bar": "2026-12-29T13:19:00+00:00",
   "trades": [
     {
       "opened": "2026-12-18T07:48:00+00:00",
@@ -147,6 +147,32 @@
       "pnl": -5.89,
       "reason": "time",
       "equity_after": 94.34
+    },
+    {
+      "opened": "2026-12-29T07:33:00+00:00",
+      "closed": "2026-12-29T08:40:00+00:00",
+      "side": "short",
+      "level": "Asian range high",
+      "entry": 3631.1,
+      "exit": 3636.07,
+      "stop": 3636.07,
+      "target": 3621.15,
+      "pnl": -3.34,
+      "reason": "stop",
+      "equity_after": 90.99
+    },
+    {
+      "opened": "2026-12-29T08:59:00+00:00",
+      "closed": "2026-12-29T10:32:00+00:00",
+      "side": "short",
+      "level": "swing high",
+      "entry": 3629.0,
+      "exit": 3608.44,
+      "stop": 3639.28,
+      "target": 3608.44,
+      "pnl": 9.57,
+      "reason": "target",
+      "equity_after": 100.57
     }
   ],
   "stopped": false,
@@ -182,5 +208,19 @@
   "first_only": false,
   "partial": null,
   "runner_rr": 4.0,
-  "runner_stop_r": 0.0
+  "runner_stop_r": 0.0,
+  "max_stop": null,
+  "friday_close_ny": "16:55",
+  "loss_limit": 0.1,
+  "flows": [
+    {
+      "time": "2026-12-29T13:33:18+00:00",
+      "amount": -81.9065,
+      "cash_before": 100.5665,
+      "cash_after": 18.66,
+      "note": "owner 2026-12-29: whole account R1000 at R17.8668/$, a third each; withdraws the rest"
+    }
+  ],
+  "capital": 18.66,
+  "capital_since": "2026-12-29T13:33:18+00:00"
 }

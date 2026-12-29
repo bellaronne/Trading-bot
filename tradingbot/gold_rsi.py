@@ -10,6 +10,8 @@ Exits: stop `stop_atr` x ATR(14) from entry, target `rr` x that distance, an opt
 crosses 50 (`exit_mid`), and a time limit of `max_bars` bars. Within one bar the stop is checked
 first (conservative). Risk per trade `risk` of cash, at most `max_leverage` x cash.
 `hours` limits new entries to those UTC hours. Costs: spread on entry and exit, plus financing.
+Since v0.47 (owner: minimise losses) the bot stops once it is `loss_limit` below its `capital`, the
+money it was last given (`python3 -m tradingbot capital`), and waits for the owner.
 """
 from __future__ import annotations
 
@@ -20,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from .gold_fvg import below_limit
 from .indicators import atr, rsi
 
 SYMBOL = "GC=F"
@@ -27,7 +30,7 @@ STATE = Path("state/gold_rsi.json")
 DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 10.0, "mode": "revert", "period": 14,
             "low": 30.0, "high": 70.0, "trend_sma": None, "stop_atr": 1.5, "rr": 2.0, "exit_mid": False,
             "max_bars": 32, "hours": None, "spread_bps": 2.0, "financing": 0.025,
-            "trail_r": None, "trail_dist_r": None}
+            "trail_r": None, "trail_dist_r": None, "loss_limit": None}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
 
@@ -84,7 +87,7 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
            "equity_after": round(st["cash"], 2)}
     st["trades"].append(rec)
     st["pos"] = None
-    if st["cash"] <= 0:
+    if st["cash"] <= 0 or below_limit(st):
         st["stopped"] = True
     return rec
 

@@ -30,7 +30,21 @@ def _write(name: str, rows: list[dict], note: str):
     (OUT / f"{name}.json").write_text(json.dumps({"rows": rows, "meta": meta}, default=float))
 
 
-def export_alpaca():
+def _rate() -> float:
+    """Rand per dollar, fixed when the R1000 account started (v0.47), so rand figures show trading results only."""
+    return float((config.load().get("account") or {}).get("zar_per_usd") or 0.0)
+
+
+def _money(st: dict, eq: float) -> dict:
+    """A gold sim bot's money (v0.47): capital = what it was last given, pnl since then, in dollars and rand."""
+    cap, r = st.get("capital", st["start"]), _rate()
+    invested = st["start"] + sum(f["amount"] for f in st.get("flows", []))
+    return {"start": cap, "pnl": eq - cap, "capital_since": st.get("capital_since"), "zar": eq * r, "zar_start": cap * r,
+            "pnl_zar": (eq - cap) * r, "lifetime_pnl": eq - invested, "risk": st["risk"],
+            "max_leverage": st["max_leverage"], "loss_limit": st.get("loss_limit")}
+
+
+def export_alpaca() -> float:
     from .broker import AlpacaPaperBroker
     br = AlpacaPaperBroker()
     acct = br._get("/v2/account")
@@ -65,7 +79,8 @@ def export_alpaca():
                        "value": float(o["qty"] or 0) * float(o["filled_avg_price"] or 0),
                        "status": o["status"]} for o in br.recent_orders(100) if o["submitted_at"] >= since and o["status"] == "filled"
                       and float(o["qty"] or 0) * float(o["filled_avg_price"] or 0) <= 2 * float(cap.get("budget") or 1e12)][:50],
-           "Alpaca paper account, filled orders of the $100 book (since capital.since, leaving out the close-out of the old $101k book), /v2/orders?status=all; value = qty x fill price.")
+           "Alpaca paper account, filled orders of the budgeted book (since capital.since, leaving out orders over twice the budget, i.e. the close-out of a larger book), /v2/orders?status=all; value = qty x fill price.")
+    return equity
 
 
 def export_backtests(range_: str = "20y"):
@@ -160,22 +175,18 @@ def export_fvg():
     from .data import latest_price
     from .events import in_window
     from .gold_fvg import SYMBOL, equity, load
-    from .gold_x import load as load_x, stake_multiple
-    st, gx = load(), load_x()
+    st = load()
     px = latest_price(SYMBOL)
-    o = gx["open"]
-    x_now = gx["bankroll"] + ((stake_multiple(o["side"], o["entry"], px, gx["leverage"]) - 1) * o["stake"] if o else 0.0)
     eq, t, p, su = equity(st, px), st["trades"], st["pos"], st["setup"]
     _write("fvg_summary", [{
-        "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
+        "equity": eq, **_money(st, eq), "trades": len(t),
         "wins": sum(x["pnl"] > 0 for x in t), "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
         "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
         "stop": p["stop"] if p else None, "target": p["target"] if p else None, "level": p["level"] if p else None,
         "waiting": (f"{su['level']} swept, waiting for a gap" if su["stage"] == "swept"
                     else f"order at {su['entry']:.2f} after a {su['level']} sweep") if su else None,
-        "gold_price": px, "stopped": st["stopped"], "x_bankroll_now": x_now,
-        "combined": eq + x_now, "combined_start": st["start"] + gx["start"], "as_of": NOW}],
-        "state/gold_fvg.json and state/gold_experiment.json with the latest GC=F price. combined = both gold bots: the 100x bot's bankroll_now + the sweep + FVG bot's equity.")
+        "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
+        "state/gold_fvg.json with the latest GC=F price. start = the money it was last given (capital, v0.47), pnl since then; zar at the account's fixed rate; lifetime_pnl = equity - $100 - deposits + withdrawals.")
     _write("fvg_trades", [{k: x[k] for k in ("opened", "closed", "side", "level", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")} | {"release": in_window(x["opened"], x["closed"])}
                           for x in t[-60:]], "The sweep + FVG bot's last 60 closed trades.")
 
@@ -188,12 +199,32 @@ def export_rsi():
     px = latest_price(SYMBOL)
     eq, t, p = equity(st, px), st["trades"], st["pos"]
     _write("rsi_summary", [{
-        "equity": eq, "start": st["start"], "pnl": eq - st["start"], "trades": len(t),
+        "equity": eq, **_money(st, eq), "trades": len(t),
         "wins": sum(x["pnl"] > 0 for x in t), "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
         "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
         "stop": p["stop"] if p else None, "target": p["target"] if p else None,
         "gold_price": px, "stopped": st["stopped"], "as_of": NOW}],
-        "state/gold_rsi.json with the latest GC=F price.")
+        "state/gold_rsi.json with the latest GC=F price. start = the money it was last given (capital, v0.47), pnl since then; zar at the account's fixed rate.")
+
+
+def export_account(etf: float | None):
+    """The whole account in rand (v0.47, owner 2026-12-29: minimise losses, keep the account to R1000)."""
+    from .data import latest_price
+    from .gold_fvg import SYMBOL, equity as eq_f, load as load_f
+    from .gold_rsi import equity as eq_r, load as load_r
+    cfg = config.load()
+    a, r, px = cfg.get("account") or {}, _rate(), latest_price(SYMBOL)
+    f, s = load_f(), load_r()
+    rows = [{"sleeve": n, "usd": u, "usd_start": c, "zar": u * r, "zar_start": c * r, "pnl_zar": (u - c) * r, "stopped": k}
+            for n, u, c, k in (("Sweep + FVG bot", eq_f(f, px), f.get("capital", f["start"]), f["stopped"]),
+                               ("RSI bot", eq_r(s, px), s.get("capital", s["start"]), s["stopped"]),
+                               ("ETF book", etf, float(cfg["capital"]["budget"]), False)) if u is not None]
+    zar, start = sum(x["zar"] for x in rows), float(a.get("zar") or 0.0)
+    rows.append({"sleeve": "Account", "usd": sum(x["usd"] for x in rows), "usd_start": sum(x["usd_start"] for x in rows),
+                 "zar": zar, "zar_start": start, "pnl_zar": zar - start, "stopped": False,
+                 "since": a.get("since"), "zar_per_usd": r, "as_of": NOW})
+    _write("account_zar", rows, "The whole account in rand (v0.47): each sleeve's value now (gold bots at the latest GC=F price, ETF book from Alpaca) "
+           "against the money it was given, converted at the fixed rate in tradingbot.json (account.zar_per_usd). The 100x bot is paused and holds none of it.")
     _write("rsi_trades", [{k: x[k] for k in ("opened", "closed", "side", "entry", "exit", "stop", "target", "pnl", "reason", "equity_after")}
                           for x in t[-60:]], "The RSI bot's last 60 closed trades.")
 
@@ -223,12 +254,13 @@ def main():
     OUT.mkdir(exist_ok=True)
     export_changelog()
     export_backtests()
-    export_alpaca()
+    etf = export_alpaca()
     export_gold()
     export_fvg()
     export_rsi()
     export_scorecard()
     export_exposure()
+    export_account(etf)
     print("wrote", sorted(p.name for p in OUT.glob("*.json")))
 
 
