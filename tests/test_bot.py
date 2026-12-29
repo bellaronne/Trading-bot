@@ -774,3 +774,51 @@ def test_fvg_partial_take_profit():
     assert rec["reason"] == "target (part)" and rec["pnl"] == 2.0          # half of 200 notional, +2%
     r = st["pos"]
     assert r["runner"] and r["notional"] == 100.0 and r["stop"] == 101.0 and r["target"] == 104.0
+
+
+def _fvg_flat(day_ny: str, start_ny: str, minutes: int, px: float = 100.5):
+    import pandas as pd
+    t0 = pd.Timestamp(f"{day_ny} {start_ny}", tz="America/New_York").tz_convert("UTC")
+    m1 = pd.DataFrame({"open": px, "high": px + 0.1, "low": px - 0.1, "close": px, "volume": 1.0},
+                      index=pd.date_range(t0, periods=minutes, freq="1min"))
+    m15 = pd.DataFrame({"open": px, "high": px + 0.1, "low": px - 0.1, "close": px, "volume": 1.0},
+                       index=pd.date_range(t0 - pd.Timedelta(hours=10), periods=60, freq="15min"))
+    return m1, m15
+
+
+def test_fvg_friday_close_and_gap_through_stop():
+    """v0.46: with friday_close_ny a position is closed at the first bar from 16:55 New York on
+    Friday (nothing held over the weekend); a bar that opens beyond the stop fills at its open."""
+    import pandas as pd
+    from tradingbot import gold_fvg as f
+    m1, m15 = _fvg_flat("2026-12-18", "15:30", 100)                  # a Friday, 15:30-17:09 New York
+    st = f.new_state({"friday_close_ny": "16:55", "spread_bps": 0.0, "financing": 0.0})
+    st["last_bar"] = m1.index[75].isoformat()                          # 16:45
+    st["pos"] = {"side": 1, "entry": 100.0, "stop": 99.0, "target": 104.0, "time": m1.index[70].isoformat(),
+                 "notional": 100.0, "bars": 5, "level": "swing", "risk": 1.0}
+    f.step(st, m1, m15, (m1.index[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
+    rec = st["trades"][-1]
+    assert rec["reason"] == "Friday close" and st["pos"] is None
+    assert pd.Timestamp(rec["closed"]).tz_convert("America/New_York").strftime("%a %H:%M") == "Fri 16:55"
+    m1, m15 = _fvg_flat("2026-12-16", "10:00", 100)                  # a Wednesday
+    m1.iloc[80, m1.columns.get_loc("open")] = 98.5                     # the bar opens below the 99 stop
+    m1.iloc[80, m1.columns.get_loc("low")] = 98.4
+    st = f.new_state({"spread_bps": 0.0, "financing": 0.0})
+    st["last_bar"] = m1.index[75].isoformat()
+    st["pos"] = {"side": 1, "entry": 100.0, "stop": 99.0, "target": 104.0, "time": m1.index[70].isoformat(),
+                 "notional": 100.0, "bars": 5, "level": "swing", "risk": 1.0}
+    f.step(st, m1, m15, (m1.index[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
+    rec = st["trades"][-1]
+    assert rec["reason"] == "stop" and rec["exit"] == 98.5 and rec["pnl"] == -1.5
+
+
+def test_reconcile_match_flags_differences():
+    import pandas as pd
+    from tradingbot.backtests import match
+    a = {"opened": "2026-12-22T14:00:00+00:00", "closed": "2026-12-22T16:00:00+00:00", "side": "short",
+         "entry": 3601.7, "exit": 3626.9, "reason": "stop"}
+    since, upto = pd.Timestamp("2026-12-22", tz="UTC"), pd.Timestamp("2026-12-23", tz="UTC")
+    assert match("x", [a], [dict(a)], since, upto)["status"] == "match"
+    r = match("x", [{**a, "entry": 3595.7}], [a], since, upto)                 # a stale live entry
+    assert r["status"] == "mismatch" and r["matched"] == 0 and len(r["live_only"]) == len(r["replay_only"]) == 1
+    assert match("x", [{**a, "closed": "2026-12-24T00:00:00+00:00"}], [], since, upto)["status"] == "match"

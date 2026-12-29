@@ -11,7 +11,7 @@ Do NOT load: backtest code, old stage outputs, the whole `tradingbot/` package (
 
 ## Process
 1. Check out and pull `claude/cool-mayer-yzxpsu`.
-2. From the repo root run `python3 -m tradingbot report`, `gold-report`, `fvg-report` and `scorecard`, then `python3 -m tradingbot.dashboard_export` and read `dashboard/exposure.json`.
+2. From the repo root run `python3 -m tradingbot report`, `gold-report`, `fvg-report`, `rsi-report`, `scorecard` and `reconcile` (live vs replay of the same bars: any `mismatch` goes in the review as a finding), then `python3 -m tradingbot.dashboard_export` and read `dashboard/exposure.json`.
 3. Refresh the release calendar: `python3 -c "from tradingbot import events; print(events.refresh())"`.
 4. Note for the **ETF book**: value and week P/L, drawdown, fills and rejected orders, turnover, fees (SEC/CAT) charged on its small sells, errors in `data/*.jsonl` or the reports.
 5. Note for each **gold bot** (100x, sweep + FVG):

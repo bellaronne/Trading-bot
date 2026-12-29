@@ -14,15 +14,18 @@ import math
 
 # Expected rates, from the tests in the README changelog.
 EXPECT = {
-    "gold_x": {"won": (0.55, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 62% won, 2.4-year hourly replay 51%"),
-               "stopped": (0.40, "v0.35: stop -0.7%, trail from +0.7%; 60-day 5-minute replay 38% stopped, 2.4-year hourly replay 43%")},
-    "fvg": {"won": (0.47, "v0.36: Tokyo, London and New York opens, 3-day trend filter, 2 trades a day; 1-minute test 36 trades (53% won), 60-day 5-minute test 43 trades (42%)")},
+    "gold_x": {"won": (0.50, "v0.35 rule: 2.4-year hourly replay 50% won (596 attempts; same outcome as 1-minute bars on all 23 days both cover). "
+                              "The last 60 days, 61-65% won, were its luckiest stretch (46-attempt windows range 30-65%). Before v0.46: 55%."),
+               "stopped": (0.43, "v0.35 rule: 2.4-year hourly replay 43% stopped (258 of 596). Before v0.46: 40%.")},
+    "fvg": {"won": (0.49, "v0.46 rules: 1-minute test 49 trades (49% won), 60-day 5-minute test 49 trades (49%). Before v0.46: 47% (v0.36 rules).")},
+    "rsi": {"won": (0.47, "v0.42 rule: 15-minute replay Oct 8 - Dec 29, 43 trades, 47% won; in-sample, as the rule was picked on these bars.")},
 }
 GOLD_X_TRAIL, GOLD_X_DIRECTION, GOLD_X_STOP = 0.007, "overnight", 0.007    # the 100x rule the expected rates belong to (v0.35)
-MIN_N = {"gold_x": 20, "fvg": 20}
+MIN_N = {"gold_x": 20, "fvg": 20, "rsi": 20}
 # Review gates: (trades needed, what is checked)
-GATES = {"gold_x": (40, "win rate or stop-outs behind their range after 40 attempts under the v0.35 rule"), "fvg": (60, "loss after 60 trades")}
-NAMES = {"gold_x": "100x bot", "fvg": "Sweep + FVG bot"}
+GATES = {"gold_x": (40, "win rate or stop-outs behind their range after 40 attempts under the v0.35 rule"), "fvg": (60, "loss after 60 trades"),
+         "rsi": (60, "loss after 60 trades")}
+NAMES = {"gold_x": "100x bot", "fvg": "Sweep + FVG bot", "rsi": "RSI bot"}
 
 
 def band(p: float, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -50,7 +53,7 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
     gate = GATES.get(bot)
     review = None
     if gate and n >= gate[0]:
-        bad = (pnl < 0) if bot == "fvg" else (status == "behind")
+        bad = (pnl < 0) if bot in ("fvg", "rsi") else (status == "behind")
         if bad:
             status, review = "review due", gate[1]
     return {"bot": NAMES[bot], "measure": measure, "expected": p, "live": live, "n": n, "low": lo, "high": hi,
@@ -58,11 +61,14 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
             "min_n": MIN_N[bot], "gate_n": gate[0] if gate else None}
 
 
-def build(gold_x: dict, fvg: dict) -> list[dict]:
+def build(gold_x: dict, fvg: dict, rsi: dict | None = None) -> list[dict]:
     a = [x for x in gold_x["attempts"] if x.get("trail_activate") == GOLD_X_TRAIL
          and x.get("direction") == GOLD_X_DIRECTION and x.get("stop_pct") == GOLD_X_STOP]   # attempts under the current rule
     rows = [_row("gold_x", "won", sum(x["pnl"] > 0 for x in a), len(a), sum(x["pnl"] for x in a)),
             _row("gold_x", "stopped", sum(x["outcome"] in ("stopped", "wiped") for x in a), len(a), sum(x["pnl"] for x in a))]
     ft = fvg["trades"]
     rows.append(_row("fvg", "won", sum(x["pnl"] > 0 for x in ft), len(ft), sum(x["pnl"] for x in ft)))
+    if rsi is not None:
+        rt = rsi["trades"]
+        rows.append(_row("rsi", "won", sum(x["pnl"] > 0 for x in rt), len(rt), sum(x["pnl"] for x in rt)))
     return rows

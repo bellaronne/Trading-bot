@@ -77,6 +77,7 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
     hours = max((pd.Timestamp(t) - pd.Timestamp(p["time"])).total_seconds() / 3600, 0.0)
     pnl = gross - p["notional"] * (st["financing"] * hours / 8760 + st["spread_bps"] / 10_000)
     st["cash"] = round(max(0.0, st["cash"] + pnl), 4)
+    pnl -= p.get("entry_cost", 0.0)          # v0.46: the trade's P/L includes its entry cost, paid from cash at the fill
     rec = {"opened": p["time"], "closed": t, "side": "long" if p["side"] > 0 else "short",
            "entry": round(p["entry"], 2), "exit": round(px, 2), "stop": round(p["stop"], 2),
            "target": round(p["target"], 2), "pnl": round(pnl, 2), "reason": reason,
@@ -115,7 +116,8 @@ def step(st: dict, m15: pd.DataFrame, now: datetime | None = None) -> dict:
             if dist > 0:
                 notional = min(st["risk"] * st["cash"] / (dist / e), st["max_leverage"] * st["cash"])
                 st["pos"] = p = {"side": d, "entry": e, "stop": e - d * dist, "target": e + d * st["rr"] * dist,
-                                 "time": t, "notional": notional, "bars": 0, "risk": dist}
+                                 "time": t, "notional": notional, "bars": 0, "risk": dist,
+                                 "entry_cost": notional * st["spread_bps"] / 10_000}
                 st["cash"] = round(st["cash"] - notional * st["spread_bps"] / 10_000, 4)
                 ev.append({"filled": t, "side": "long" if d > 0 else "short", "entry": round(e, 2),
                            "stop": round(p["stop"], 2), "target": round(p["target"], 2)})

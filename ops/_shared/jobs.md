@@ -30,6 +30,7 @@ Send one push notification only when something needs attention:
 - the sweep + FVG bot or the RSI bot is 25% or more below $100, or it stopped (wiped);
 - a scorecard row turned `behind` or `review due` (compare with the last commit's scorecard; say which bot, live vs expected, and for `review due` ask the owner whether to keep it). Never switch a bot off without the owner;
 - `archive` failed, or added no 1-minute bars on a weekday;
+- `reconcile` shows a `mismatch` (say which bot and trades);
 - a strategy or setting changed, or you fixed a bug.
 
 Otherwise stay quiet.
@@ -75,6 +76,6 @@ The owner wants the 100x bot to attempt a trade every weekday. On a weekday, if 
 1. In `/home/user/Trading-bot`, check out and pull `claude/cool-mayer-yzxpsu`, so that today's forex state is present. Re-clone first if the container was replaced.
 1b. Run the Gold catch-up above.
 2. Refresh the dashboard, as in Dashboard above. Then check the artifact's `data/users/u_XINEgwNFNH1rdb35DhgPcA/runs` for faults.
-3. Run `python3 -m tradingbot report`, `python3 -m tradingbot gold-report`, `python3 -m tradingbot fvg-report` and `python3 -m tradingbot scorecard`.
+3. Run `python3 -m tradingbot report`, `python3 -m tradingbot gold-report`, `python3 -m tradingbot fvg-report`, `python3 -m tradingbot scorecard` and `python3 -m tradingbot reconcile` (v0.46: replays each gold bot's code on the same bars over the last 7 days and compares the trades with the live ones). A `mismatch` row means the live bot and its backtests have parted (late or changed bars, or a code difference): find the cause, fix it if it is a bug, and alert with the differing trades. Trades from before a bot's `rules_since` in tradingbot.json are not compared; set `rules_since` to today whenever a change alters which trades a bot takes or how they close.
 4. Fix clear bugs yourself: tests must pass, follow the Git section of [rules](rules.md), and add a Changelog note.
 5. Apply the alert rule. End with a two-line summary covering both sleeves.

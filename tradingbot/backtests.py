@@ -127,13 +127,17 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     note_h = ("A fresh $100 at 100x each weekday; bankroll = $100 plus every attempt's profit or loss. Hourly bars "
               "cannot show whether a new best price or the fall back to the trailing stop came first inside an "
               "hour: best case assumes the best price first, worst case the opposite. The truth lies between.")
-    note_5 = ("The same, on 5-minute bars over the last 60 days (what the live bot settles on): the most "
-              "realistic check, but short.")
+    note_5 = ("The same, on 5-minute bars over the last 60 days: a finer check of the trailing stop, but short.")
+    note_1 = ("The same, on the archived 1-minute bars (what the live bot settles on since v0.45): the most "
+              "realistic check, but the shortest.")
+    m1x = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
+    m1x = m1x[m1x.index.second == 0]
     for bars, over, worst, bot, name, note in (
             (hourly, {}, False, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, best case", note_h),
             (hourly, {}, True, "100x bot", "Live v0.39: stop 0.7%, trail +0.7%/0.05%, Friday close, worst case", note_h),
             (hourly, old, False, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, best case", note_h),
             (hourly, old, True, "100x bot", "Old v0.30: stop 1%, trail from +0.3%, worst case", note_h),
+            (m1x, {}, False, "100x bot, 1-minute check", "Live v0.39 (1-minute, archived bars)", note_1),
             (m5, {}, False, "100x bot, 5-minute check", "Live v0.39 (5-minute, 60 days)", note_5),
             (m5, old, False, "100x bot, 5-minute check", "Old v0.30: stop 1%, trail from +0.3% (5-minute)", note_5),
             (m5, {"trail_distance": 0.001, "friday_close_ny": None}, False, "100x bot, 5-minute check",
@@ -152,10 +156,10 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
     LN = {"session": [7, 16], "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]]}   # before v0.36
     for bars, mins, over, name, note in (
-            (m1, 1, {}, "Live v0.38: Tokyo, London and New York, 10x cap, 1-minute entries",
-             "Its own $100, 2% risk a trade; only as far back as the archived 1-minute bars go."),
+            (m1, 1, {}, "Live v0.46: Tokyo, London and New York, 25% risk capped at 20x, 1-minute entries",
+             "Its own $100; only as far back as the archived 1-minute bars go."),
             (m1, 1, LN, "London and New York only (as before v0.36), 1-minute entries", "The rule before v0.36."),
-            (m5, 5, {}, "Live v0.38 rule on 5-minute entries (60 days)",
+            (m5, 5, {}, "Live v0.46 rule on 5-minute entries (60 days)",
              "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
             (m5, 5, LN, "London and New York only on 5-minute entries (60 days)", "The rule before v0.36, 5-minute bars.")):
         st = fvg_replay(bars, m15, over, mins)
@@ -164,7 +168,79 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
         summary.append(row)
         curves += c
 
+    from . import gold_rsi
+    rs = gold_rsi.replay(m15[m15.index.second == 0], _cfg("gold_rsi"))
+    t = rs["trades"]
+    row, c = _stats("RSI bot", "Live v0.42: RSI(21) momentum, 15-minute bars", [x["pnl"] for x in t],
+                    [x["closed"][:10] for x in t], rs["start"], "In-sample: the rule was picked on these bars.")
+    summary.append(row)
+    curves += c
+
     src = "tradingbot/backtests.py replays each bot's live code on Yahoo bars (GC=F hourly 730 days, 5-minute 60 days, archived 1-minute)."
     _write("bt_summary", summary, src)
     _write("bt_curves", curves, src)
     return summary
+
+
+def _key(t: dict) -> tuple:
+    return (t["opened"][:16], t["side"], round(float(t["entry"]), 1), round(float(t["exit"]), 1),
+            t.get("reason", t.get("outcome")))
+
+
+def match(bot: str, live: list[dict], replay: list[dict], since: pd.Timestamp, upto: pd.Timestamp) -> dict:
+    """Compare live and replayed trades opened since `since` and closed by `upto`."""
+    pick = lambda ts: {_key(t) for t in ts if pd.Timestamp(t["opened"]) >= since and pd.Timestamp(t["closed"]) <= upto}
+    L, R = pick(live), pick(replay)
+    return {"bot": bot, "since": since.isoformat(), "upto": upto.isoformat(), "live": len(L), "replay": len(R),
+            "matched": len(L & R), "live_only": sorted(L - R), "replay_only": sorted(R - L),
+            "status": "match" if L == R else "mismatch"}
+
+
+def _since(key: str, since: pd.Timestamp) -> pd.Timestamp:
+    rs = _cfg(key).get("rules_since")
+    return max(since, pd.Timestamp(rs, tz="UTC")) if rs else since
+
+
+def reconcile(days: int = 7, now: pd.Timestamp | None = None) -> list[dict]:
+    """Live vs replay (v0.46, deep analysis): replay each gold bot's live code on the same bars
+    (archive plus fresh Yahoo bars) over the last `days` days and compare its trades with the
+    live ones: times, sides, entry and exit prices and reasons (sizes differ, as the replay starts
+    from $100). A mismatch means the live bot and its backtests have parted, through the data
+    (late or changed bars) or the code, so the backtests no longer describe the live bot. Each bot
+    is compared from its `rules_since` in tradingbot.json (when it started or its signals last
+    changed), as trades under older rules are not expected to match."""
+    from . import archive, gold_fvg, gold_rsi, gold_x
+    from .data import fetch_bars
+    now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
+    since = now - pd.Timedelta(days=days)
+    m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
+    m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
+    m1, m15 = m1[m1.index.second == 0], m15[m15.index.second == 0]
+    start = ((since - pd.Timedelta(days=1)).tz_convert("America/New_York").normalize()
+             + pd.Timedelta(hours=17)).tz_convert("UTC").isoformat()    # a day early, at the 17:00 roll
+    out = []
+    for bot, mod, key, data in (("Sweep + FVG bot", gold_fvg, "gold_fvg", (m1, m15)), ("RSI bot", gold_rsi, "gold_rsi", (m15,))):
+        live = mod.load(cfg=_cfg(key))
+        st = mod.new_state(_cfg(key))
+        st["last_bar"] = start
+        mod.step(st, *data, now.to_pydatetime())
+        upto = min(pd.Timestamp(live["last_bar"] or since), data[0].index[-1])
+        out.append(match(bot, live["trades"], st["trades"], _since(key, since), upto))
+    xs = gold_x.load()
+    cfg = {**gold_x.DEFAULTS, **xs, **_cfg("gold")}
+    daily = fetch_bars("GC=F", range_="1y", interval="1d", use_cache=False)["close"]
+    sx = _since("gold", since)
+    rep, live_x = [], [a for a in xs["attempts"] if pd.Timestamp(a["opened"]) >= sx]
+    for a in live_x:
+        t, closed = pd.Timestamp(a["opened"]), pd.Timestamp(a["closed"])
+        bar = gold_x.entry_bar(m1, t)
+        if bar is None:
+            continue
+        ts, px = bar
+        side = gold_x.direction(cfg, daily[daily.index < ts.normalize()], px)
+        pos = {"time": a["opened"], "side": side, "entry": px * (1 + side * cfg["spread_bps"] / 2 / 10_000),
+               "stake": a["stake"], "trail_activate": a["trail_activate"], "trail_distance": cfg["trail_distance"],
+               "stop_pct": a["stop_pct"], "friday_close_ny": cfg.get("friday_close_ny")}
+        rep.append(gold_x.settle_open(pos, m1[m1.index <= closed], a["exit"], cfg, closed.to_pydatetime()))
+    out.append(match("100x bot", live_x, rep, sx, m1.index[-1]))
+    return out

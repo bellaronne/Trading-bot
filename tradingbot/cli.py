@@ -65,6 +65,8 @@ def main(argv=None):
     sub.add_parser("gold-check", help="close the open 100x attempt early if its stop, trailing stop or target was hit")
     sub.add_parser("archive", help="save the 1-minute and 15-minute gold bars Yahoo serves now into state/archive")
     sub.add_parser("scorecard", help="live gold bot results vs their tests")
+    rc = sub.add_parser("reconcile", help="replay each gold bot on the same bars and compare with its live trades")
+    rc.add_argument("--days", type=int, default=7)
     sub.add_parser("backtests", help="replay the gold bots' live code on past prices for the dashboard's Backtests page")
     sub.add_parser("fvg-paper", help="replay new hourly bars for the gold sweep + FVG bot (sim)")
     sub.add_parser("fvg-report", help="show the gold sweep + FVG bot")
@@ -201,12 +203,17 @@ def main(argv=None):
     elif a.cmd == "scorecard":
         from .gold_fvg import load as load_f
         from .gold_x import load as load_x
+        from .gold_rsi import load as load_r
         from .scorecard import build
-        for r in build(load_x(), load_f()):
+        for r in build(load_x(), load_f(), load_r()):
             live = "-" if r["live"] is None else f"{r['live']:.0%}"
             print(f"{r['bot']:32s} {r['measure']:8s} expected {r['expected']:.0%} live {live:>5s} "
                   f"n {r['n']:3d} range {r['low']:.0%}-{r['high']:.0%} P/L {r['pnl']:+8.2f}  {r['status']}"
                   + (f" ({r['review']})" if r["review"] else ""))
+    elif a.cmd == "reconcile":
+        from .backtests import reconcile
+        for r in reconcile(a.days):
+            print(json.dumps(r, default=str))
     elif a.cmd == "fvg-paper":
         from .gold_fvg import run_live as run_fvg
         print(json.dumps(run_fvg(cfg.get("gold_fvg")), indent=2, default=str))

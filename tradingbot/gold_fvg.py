@@ -16,8 +16,9 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    minutes, cancelled if price reaches the target first.
 3. Stop just beyond the sweep's extreme (plus one average 1-minute range); target 2x the risk;
    out after 4 hours otherwise. The stop is assumed first when one minute touches both.
-4. Size: risk 2% of the bankroll to the stop, at most 10x leverage in tradingbot.json (v0.38; 5x before). Costs 2 bp per fill and
-   2.5%/yr financing.
+4. Size: risk a share of the bankroll to the stop, capped at a leverage (both in tradingbot.json; since v0.44 25% and 20x,
+   so the cap sets the size on almost every trade). Costs 2 bp per fill and 2.5%/yr financing. Since v0.46 a bar that opens
+   beyond the stop fills at its open, and with `friday_close_ny` nothing is held or left working over the weekend.
 5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
    of the daily trend: long when the last completed New York day closed above its 3-day
    average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a partial take-profit (v0.42.1, `partial`, `runner_rr`, `runner_stop_r`), a trailing stop (v0.31), mid-gap entries, other stop buffers and
@@ -42,7 +43,7 @@ DEFAULTS = {"start": 100.0, "risk": 0.02, "max_leverage": 5.0, "rr": 2.0, "min_g
             "windows": [["Europe/London", 7, 9], ["America/New_York", 8, 10]],
             "spread_bps": 2.0, "financing": 0.025, "trail_activate_r": None, "trail_distance_r": None,
             "stop_buffer": 1.0, "entry_frac": 0.0, "bias": None, "levels": None, "max_trades_day": None,
-            "sweep_min": None, "sweep_max": None, "min_stop": None,
+            "sweep_min": None, "sweep_max": None, "min_stop": None, "max_stop": None, "friday_close_ny": None,
             "vol_min": None, "first_only": False, "partial": None, "runner_rr": 4.0, "runner_stop_r": 0.0}
 RULE_KEYS = [k for k in DEFAULTS if k != "start"]
 
@@ -123,6 +124,7 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
     hours = max((pd.Timestamp(t) - pd.Timestamp(p["time"])).total_seconds() / 3600, 0.0)
     pnl = gross - p["notional"] * (st["financing"] * hours / 8760 + st["spread_bps"] / 10_000)
     st["cash"] = round(max(0.0, st["cash"] + pnl), 4)
+    pnl -= p.get("entry_cost", 0.0)          # v0.46: the trade's P/L includes its entry cost, paid from cash at the fill
     rec = {"opened": p["time"], "closed": t, "side": "long" if p["side"] > 0 else "short", "level": p["level"],
            "entry": round(p["entry"], 2), "exit": round(px, 2), "stop": round(p["stop"], 2),
            "target": round(p["target"], 2), "pnl": round(pnl, 2), "reason": reason, "equity_after": round(st["cash"], 2)}
@@ -137,9 +139,10 @@ def _take_part(st: dict, p: dict, t: str) -> dict:
     """Partial take-profit (option, off): book `partial` of the trade at the rr target, then let
     the rest run to runner_rr x the risk with its stop moved to runner_stop_r x the risk (0 = entry)."""
     whole, d, risk = p["notional"], p["side"], p["risk"]
-    st["pos"] = {**p, "notional": whole * st["partial"]}
+    cost = p.get("entry_cost", 0.0)
+    st["pos"] = {**p, "notional": whole * st["partial"], "entry_cost": cost * st["partial"]}
     rec = _close(st, p["target"], t, "target (part)")
-    st["pos"] = {**p, "notional": whole * (1 - st["partial"]), "runner": True,
+    st["pos"] = {**p, "notional": whole * (1 - st["partial"]), "entry_cost": cost * (1 - st["partial"]), "runner": True,
                  "stop": p["entry"] + d * st.get("runner_stop_r", 0.0) * risk,
                  "target": p["entry"] + d * st.get("runner_rr", 4.0) * risk}
     return rec
@@ -226,18 +229,30 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
     events = sweeps(m15, st["session"], st.get("windows"), st.get("bias"), st.get("levels"),
                     (st.get("sweep_min"), st.get("sweep_max")), st.get("vol_min"), st.get("first_only", False))
     rng = (m1["high"] - m1["low"]).rolling(60).mean()
-    H, L, C = m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
+    O, H, L, C = m1["open"].to_numpy(), m1["high"].to_numpy(), m1["low"].to_numpy(), m1["close"].to_numpy()
     idx = m1.index
     start = 0 if st["last_bar"] is None else int(idx.searchsorted(pd.Timestamp(st["last_bar"]), side="right"))
     if st["last_bar"] is None:
         start = len(idx) - 1                     # first run: start from the latest closed minute
     last = pd.Timestamp(st["last_bar"]) if st["last_bar"] else idx[start] - pd.Timedelta(minutes=1)
     pending = [e for e in events if e["known"] > last]
+    fri = None
+    if st.get("friday_close_ny"):                # v0.46: nothing held or left working over the weekend
+        ny, (hh, mm) = idx.tz_convert("America/New_York"), (int(x) for x in st["friday_close_ny"].split(":"))
+        fri = (ny.weekday == 4) & (ny.hour * 60 + ny.minute >= hh * 60 + mm)
     ev = []
     for i in range(max(start, 2), len(idx)):
         if st["stopped"]:
             break
         ts, t = idx[i], idx[i].isoformat()
+        if fri is not None and fri[i]:
+            if st["pos"]:
+                ev.append(_close(st, float(O[i]), t, "Friday close"))
+            st["setup"] = None
+            while pending and pending[0]["known"] <= ts:
+                pending.pop(0)
+            st["last_bar"] = t
+            continue
         while pending and pending[0]["known"] <= ts:     # a 15-minute sweep has just closed
             e = pending.pop(0)
             busy = st["pos"] or (st["setup"] and st["setup"]["stage"] == "order")
@@ -249,7 +264,8 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             p["bars"] += 1
             d = p["side"]
             if (L[i] <= p["stop"]) if d > 0 else (H[i] >= p["stop"]):
-                ev.append(_close(st, p["stop"], t, "trailed" if p.get("trailing") else "stop"))
+                px = min(p["stop"], O[i]) if d > 0 else max(p["stop"], O[i])    # v0.46: a gap through the stop fills at the open
+                ev.append(_close(st, float(px), t, "trailed" if p.get("trailing") else "stop"))
             elif p["bars"] > 1 and ((H[i] >= p["target"]) if d > 0 else (L[i] <= p["target"])):
                 if st.get("partial") and not p.get("runner"):
                     ev.append(_take_part(st, p, t))
@@ -265,7 +281,8 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             if (L[i] <= e) if d > 0 else (H[i] >= e):
                 notional = min(st["risk"] * st["cash"] / (abs(e - su["stop"]) / e), st["max_leverage"] * st["cash"])
                 st["pos"] = {"side": d, "entry": e, "stop": su["stop"], "target": su["target"], "time": t,
-                             "notional": notional, "bars": 1, "level": su["level"], "risk": abs(e - su["stop"])}
+                             "notional": notional, "bars": 1, "level": su["level"], "risk": abs(e - su["stop"]),
+                             "entry_cost": notional * st["spread_bps"] / 10_000}
                 st["cash"] = round(st["cash"] - notional * st["spread_bps"] / 10_000, 4)
                 st["setup"] = None
                 ev.append({"filled": t, "side": "long" if d > 0 else "short", "entry": round(e, 2),
@@ -287,7 +304,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
                 buf = st.get("stop_buffer", 1.0) * r
                 stop = su["extreme"] - buf if d > 0 else su["extreme"] + buf
                 risk = abs(e - stop)
-                if max(st.get("min_stop") or 0.0, 0.0) < risk / e <= 0.02 and risk / e > 0:
+                if max(st.get("min_stop") or 0.0, 0.0) < risk / e <= (st.get("max_stop") or 0.02) and risk / e > 0:
                     st["setup"] = {"stage": "order", "side": d, "entry": e, "stop": stop, "target": e + d * st["rr"] * risk,
                                    "bars": 0, "level": su["level"], "gap_bar": t}
                 else:
