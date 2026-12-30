@@ -36,6 +36,8 @@ def fetch_bars(symbol: str, range_: str = "5y", interval: str = "1d",
         raise ValueError(f"no data for {symbol}")
     r = result[0]
     q = r["indicators"]["quote"][0]
+    if not r.get("timestamp") or any(k not in q for k in ("open", "high", "low", "close", "volume")):
+        raise ValueError(f"no bars for {symbol} ({range_}, {interval})")    # Yahoo can serve a range empty
     df = pd.DataFrame(
         {k: q[k] for k in ("open", "high", "low", "close", "volume")},
         index=pd.to_datetime(r["timestamp"], unit="s", utc=True),
@@ -57,9 +59,14 @@ def fetch_many(symbols: list[str], **kw) -> dict[str, pd.DataFrame]:
 
 
 def latest_price(symbol: str) -> float:
-    """Most recent traded price (intraday 1m bars, falls back to daily close)."""
-    try:
-        df = fetch_bars(symbol, range_="1d", interval="1m", use_cache=False)
-    except Exception:
-        df = fetch_bars(symbol, range_="5d", interval="1d", use_cache=False)
-    return float(df["close"].iloc[-1])
+    """Most recent traded price: intraday 1m bars, then the daily close, then longer ranges.
+    On 2026-12-30 Yahoo served GC=F's 1-day and 5-day ranges empty while the 7-day range had bars."""
+    err = None
+    for range_, interval in (("1d", "1m"), ("5d", "1d"), ("7d", "1m"), ("1mo", "1d")):
+        try:
+            df = fetch_bars(symbol, range_=range_, interval=interval, use_cache=False)
+            if len(df):
+                return float(df["close"].iloc[-1])
+        except Exception as e:                  # one empty range should not stop a report
+            err = e
+    raise ValueError(f"no price for {symbol}: {err}")

@@ -1,7 +1,9 @@
-"""v0.47 (owner 2026-12-29: minimise losses, keep the account to R1000): money moves, loss limit, 100x pause."""
+"""v0.47 (owner 2026-12-29: minimise losses, keep the account to R1000): money moves, loss limit, 100x pause; v0.47.1: Yahoo feed stalls."""
+import numpy as np
+import pandas as pd
 import pytest
 
-from tradingbot import gold_fvg, gold_rsi, gold_x
+from tradingbot import data, gold_fvg, gold_rsi, gold_x
 from tradingbot.cli import set_capital
 from tradingbot.dashboard_export import _money
 
@@ -61,3 +63,53 @@ def test_loss_limit_stops_the_bot(mod):
 def test_100x_paused_opens_nothing():
     out = gold_x.run_live({"paused": True}, wait=False)
     assert out["paused"] and "paused by the owner" in out["skipped"]
+
+
+# v0.47.1 (2026-12-30): Yahoo served GC=F's 1-day and 5-day ranges empty, and its feed stalled at 21:04:58 UTC.
+
+def test_latest_price_falls_back_to_a_longer_range(monkeypatch):
+    calls = []
+
+    def fake(symbol, range_="5y", interval="1d", **kw):
+        calls.append((range_, interval))
+        if range_ in ("1d", "5d"):
+            raise ValueError("no bars")
+        return pd.DataFrame({"close": [3530.0, 3532.4]},
+                            index=pd.to_datetime(["2026-12-30T21:03", "2026-12-30T21:04"], utc=True))
+    monkeypatch.setattr(data, "fetch_bars", fake)
+    assert data.latest_price("GC=F") == 3532.4
+    assert calls == [("1d", "1m"), ("5d", "1d"), ("7d", "1m")]
+
+
+def test_fetch_bars_says_no_bars_when_yahoo_serves_a_range_empty(monkeypatch):
+    class Resp:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"chart": {"result": [{"meta": {}, "indicators": {"quote": [{}]}}]}}
+    monkeypatch.setattr(data.requests, "get", lambda *a, **k: Resp())
+    with pytest.raises(ValueError, match="no bars"):
+        data.fetch_bars("GC=F", range_="1d", interval="1m", use_cache=False)
+
+
+def test_rsi_skips_the_unfinished_bar_stamped_with_its_last_trade_time():
+    t = pd.date_range("2026-12-30T05:00", periods=64, freq="15min", tz="UTC")    # last closed bar: 20:45
+    t = t.append(pd.DatetimeIndex([pd.Timestamp("2026-12-30T21:04:58", tz="UTC")]))
+    c = 3500 + 10 * np.sin(np.arange(len(t)) / 3)
+    m15 = pd.DataFrame({"open": c, "high": c + 2, "low": c - 2, "close": c, "volume": 100}, index=t)
+    st = gold_rsi.new_state()
+    st["last_bar"] = t[62].isoformat()
+    out = gold_rsi.step(st, m15, now=pd.Timestamp("2026-12-30T21:50", tz="UTC"))
+    assert st["last_bar"] == t[63].isoformat() and out["bars"] == 1
+
+
+def test_archive_keeps_the_7_day_range_when_every_chunk_is_empty(monkeypatch):
+    from tradingbot import archive
+    t = pd.DatetimeIndex(["2026-12-30T21:03", "2026-12-30T21:04", "2026-12-30T21:04:58"], tz="UTC", name="time")
+    bars = pd.DataFrame({k: [3532.0, 3532.4, 3532.4] for k in archive.COLS}, index=t)
+    monkeypatch.setattr(archive, "_get", lambda symbol, **p: bars if p.get("range") == "7d" else archive._empty())
+    now = pd.Timestamp("2026-12-30T21:50", tz="UTC").timestamp()
+    assert list(archive.download("GC=F", "1m", now=now).index) == list(t[:2])    # the forming bar is dropped
+    monkeypatch.setattr(archive, "_get", lambda symbol, **p: archive._empty())
+    assert archive.download("GC=F", "1m", now=now).empty                         # nothing served: no crash

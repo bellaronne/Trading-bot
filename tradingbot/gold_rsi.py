@@ -93,9 +93,11 @@ def _close(st: dict, px: float, t: str, reason: str) -> dict:
 
 
 def step(st: dict, m15: pd.DataFrame, now: datetime | None = None) -> dict:
-    """Replay closed 15-minute bars after st['last_bar']. Bars still forming at `now` are never used."""
+    """Replay closed 15-minute bars after st['last_bar']. Bars still forming at `now` are never used,
+    nor is Yahoo's unfinished bar, stamped with its last trade time (21:04:58 when the feed stalled on 2026-12-30)."""
     now = pd.Timestamp(now or datetime.now(timezone.utc))
     m15 = m15.dropna(subset=["close"])
+    m15 = m15[(m15.index.second == 0) & (m15.index.minute % 15 == 0)]
     m15 = m15[m15.index + pd.Timedelta(minutes=15) <= now]
     if len(m15) < 60:
         return {"bars": 0, "events": []}

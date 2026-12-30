@@ -21,6 +21,11 @@ _URL = "https://query1.finance.yahoo.com/v8/finance/chart/{symbol}"
 _HEADERS = {"User-Agent": "Mozilla/5.0 (paper-trading-bot)"}
 SERIES = [("GC=F", "1m"), ("GC=F", "15m")]
 MINUTES = {"1m": 1, "15m": 15}
+COLS = ["open", "high", "low", "close", "volume"]
+
+
+def _empty() -> pd.DataFrame:
+    return pd.DataFrame(columns=COLS, index=pd.DatetimeIndex([], tz="UTC", name="time"), dtype=float)
 
 
 def _get(symbol: str, **params) -> pd.DataFrame:
@@ -35,7 +40,7 @@ def _get(symbol: str, **params) -> pd.DataFrame:
             time.sleep(5 * 2 ** attempt)
     res = r.json()["chart"]["result"]
     if not res or not res[0].get("timestamp"):
-        return pd.DataFrame(columns=["open", "high", "low", "close", "volume"])
+        return _empty()
     q = res[0]["indicators"]["quote"][0]
     df = pd.DataFrame({k: q[k] for k in ("open", "high", "low", "close", "volume")},
                       index=pd.to_datetime(res[0]["timestamp"], unit="s", utc=True))
@@ -52,7 +57,9 @@ def download(symbol: str, interval: str, now: float | None = None) -> pd.DataFra
             start = max(end - 6 * 86400, now - 29 * 86400)
             parts.append(_get(symbol, period1=start, period2=end, interval="1m"))
             end = start
-        df = pd.concat(parts)
+        # v0.47.1: on 2026-12-30 Yahoo served every 6-day chunk empty but still served the 7-day range
+        parts = [p for p in parts + [_get(symbol, range="7d", interval="1m")] if len(p)]
+        df = pd.concat(parts) if parts else _empty()
     else:
         df = _get(symbol, range="60d", interval=interval)
     df = df[~df.index.duplicated(keep="last")].sort_index()
