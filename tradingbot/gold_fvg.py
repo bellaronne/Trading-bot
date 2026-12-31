@@ -12,10 +12,13 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    15-minute bar has closed.
 2. 1-minute layer (the entry): after a sweep of a high (low), wait up to 120 minutes (60 before v0.33) for a
    bearish (bullish) 1-minute fair value gap (bar k-2 to bar k) of at least 0.5x the average
-   1-minute range of the last hour. A limit order goes at the gap's near edge, valid for 30
-   minutes, cancelled if price reaches the target first.
-3. Stop just beyond the sweep's extreme (plus one average 1-minute range); target 2x the risk;
-   out after 4 hours otherwise. The stop is assumed first when one minute touches both.
+   1-minute range of the last hour. A limit order goes at the gap's near edge, valid for 90
+   minutes (30 before v0.40), cancelled if price reaches the target first.
+3. Stop just beyond the sweep's extreme (plus one average 1-minute range). Since v0.48 (owner: the most
+   proficient method so far) half the trade comes off at 2x the risk; the other half's stop moves to 1x
+   the risk in profit and it runs to 4x the risk (`partial`, `runner_rr`, `runner_stop_r`); out after
+   9 hours otherwise (`max_bars`). Before v0.48 all of it at 2x, out after 4 hours. The stop is
+   assumed first when one minute touches both.
 4. Size: risk a share of the bankroll to the stop, capped at a leverage (both in tradingbot.json; since v0.44 25% and 20x,
    so the cap sets the size on almost every trade; since v0.47 1% and 5x, owner: minimise losses). Costs 2 bp per fill and
    2.5%/yr financing. Since v0.46 a bar that opens beyond the stop fills at its open, and with `friday_close_ny` nothing is
@@ -23,7 +26,7 @@ A third $100 gold bankroll (Yahoo GC=F) on two timeframes, replayed bar by bar:
    the money it was last given (`python3 -m tradingbot capital`), and waits for the owner.
 5. Trend filter (v0.32 `bias: "sma5"`, v0.33 `"sma3"`): a sweep is taken only in the direction
    of the daily trend: long when the last completed New York day closed above its 3-day
-   average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a partial take-profit (v0.42.1, `partial`, `runner_rr`, `runner_stop_r`), a trailing stop (v0.31), mid-gap entries, other stop buffers and
+   average, short below. At most 2 trades a New York day (v0.33, `max_trades_day`). Optional and off: a trailing stop (v0.31), mid-gap entries, other stop buffers and
    a subset of levels (`trail_*`, `entry_frac`, `stop_buffer`, `levels`).
 
 Yahoo keeps only about 30 days of 1-minute gold bars, so the test sample is small (see the
@@ -144,7 +147,7 @@ def below_limit(st: dict) -> bool:
 
 
 def _take_part(st: dict, p: dict, t: str) -> dict:
-    """Partial take-profit (option, off): book `partial` of the trade at the rr target, then let
+    """Partial take-profit (on since v0.48): book `partial` of the trade at the rr target, then let
     the rest run to runner_rr x the risk with its stop moved to runner_stop_r x the risk (0 = entry)."""
     whole, d, risk = p["notional"], p["side"], p["risk"]
     cost = p.get("entry_cost", 0.0)
@@ -273,7 +276,7 @@ def step(st: dict, m1: pd.DataFrame, m15: pd.DataFrame, now: datetime | None = N
             d = p["side"]
             if (L[i] <= p["stop"]) if d > 0 else (H[i] >= p["stop"]):
                 px = min(p["stop"], O[i]) if d > 0 else max(p["stop"], O[i])    # v0.46: a gap through the stop fills at the open
-                ev.append(_close(st, float(px), t, "trailed" if p.get("trailing") else "stop"))
+                ev.append(_close(st, float(px), t, "runner stop" if p.get("runner") else "trailed" if p.get("trailing") else "stop"))
             elif p["bars"] > 1 and ((H[i] >= p["target"]) if d > 0 else (L[i] <= p["target"])):
                 if st.get("partial") and not p.get("runner"):
                     ev.append(_take_part(st, p, t))
@@ -358,12 +361,24 @@ def equity(st: dict, price: float | None) -> float:
     return round(max(0.0, st["cash"] + p["notional"] * p["side"] * (price / p["entry"] - 1)), 2)
 
 
+def whole_trades(trades: list[dict]) -> list[dict]:
+    """One row per trade (v0.48): a trade that books half at the target closes in two records, the
+    part and the runner, which share their `opened` time. P/L is their sum; closed, exit and reason
+    are the last record's."""
+    out: dict = {}
+    for i, x in enumerate(trades):
+        k = x.get("opened") or f"#{i}"
+        out[k] = {**x, "pnl": round(out[k]["pnl"] + x["pnl"], 2)} if k in out else dict(x)
+    return list(out.values())
+
+
 def summary(st: dict, price: float | None = None) -> dict:
     t, p, su = st["trades"], st["pos"], st["setup"]
+    w = whole_trades(t)
     return {"equity": equity(st, price), "start": st["start"], "capital": st.get("capital", st["start"]),
-            "capital_since": st.get("capital_since"), "trades": len(t),
-            "wins": sum(x["pnl"] > 0 for x in t), "losses": sum(x["pnl"] <= 0 for x in t),
-            "win_rate": round(sum(x["pnl"] > 0 for x in t) / len(t), 3) if t else None,
+            "capital_since": st.get("capital_since"), "trades": len(w),
+            "wins": sum(x["pnl"] > 0 for x in w), "losses": sum(x["pnl"] <= 0 for x in w),
+            "win_rate": round(sum(x["pnl"] > 0 for x in w) / len(w), 3) if w else None,
             "position": ({k: (round(v, 2) if isinstance(v, float) else v) for k, v in p.items()} if p else None),
             "waiting": ({"stage": su["stage"], "side": "long" if su["side"] > 0 else "short", "level": su["level"]}
                         if su else None),

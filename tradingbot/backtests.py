@@ -118,6 +118,7 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     from . import archive
     from .dashboard_export import _write
     from .data import fetch_bars
+    from .gold_fvg import whole_trades
     hourly = fetch_bars("GC=F", range_="730d", interval="60m", use_cache=False)
     daily = fetch_bars("GC=F", range_="5y", interval="1d", use_cache=False)["close"]
     summary, curves = [], []
@@ -155,16 +156,20 @@ def run(out_dir: Path = Path("dashboard")) -> list[dict]:
     m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
     m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
     OLD = {"risk": 0.25, "max_leverage": 20.0, "loss_limit": None}   # v0.44-v0.46 sizing
+    V047 = {"max_bars": 240, "partial": None}                        # exits before v0.48: all at 2R, out after 4 hours
     for bars, mins, over, name, note in (
-            (m1, 1, {}, "Live v0.47: Tokyo, London and New York, 1% risk a trade (at most 5x), 1-minute entries",
+            (m1, 1, {}, "Live v0.48: half off at 2R, the rest to 4R (stop +1R), out after 9h; 1% risk (at most 5x), 1-minute entries",
              "$100 for the test (the live bot has $18.66); only as far back as the archived 1-minute bars go."),
+            (m1, 1, V047, "v0.47 exits: all at 2R, out after 4h (1-minute entries)",
+             "The rule before v0.48: same entries and sizing."),
             (m1, 1, OLD, "v0.44-v0.46 sizing: 25% risk capped at 20x, 1-minute entries",
-             "The same trades sized as before the owner chose to minimise losses (v0.47)."),
-            (m5, 5, {}, "Live v0.47 rule on 5-minute entries (60 days)",
+             "The live rule sized as before the owner chose to minimise losses (v0.47)."),
+            (m5, 5, {}, "Live v0.48 rule on 5-minute entries (60 days)",
              "A longer check: the same rule with 5-minute bars as the entry layer, as far back as Yahoo serves them."),
+            (m5, 5, V047, "v0.47 exits on 5-minute entries (60 days)", "The rule before v0.48, 5-minute bars."),
             (m5, 5, OLD, "v0.44-v0.46 sizing on 5-minute entries (60 days)", "The sizing before v0.47, 5-minute bars.")):
         st = fvg_replay(bars, m15, over, mins)
-        t = st["trades"]
+        t = whole_trades(st["trades"])                               # a trade closed in two parts counts once
         row, c = _stats("Sweep + FVG bot", name, [x["pnl"] for x in t], [x["closed"][:10] for x in t], st["start"], note)
         summary.append(row)
         curves += c

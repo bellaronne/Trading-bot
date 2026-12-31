@@ -7,6 +7,8 @@ number of live trades. Status:
 - "on track": inside the range; "behind" / "ahead": below / above it;
 - "review due": a review gate below has been reached. The owner decides then; nothing is
   switched off automatically.
+The sweep + FVG bot is judged on its trades since its `rules_since` (v0.48 changed its exits), and a
+trade it closes in two parts (half at the target, then the runner) counts once.
 """
 from __future__ import annotations
 
@@ -17,7 +19,8 @@ EXPECT = {
     "gold_x": {"won": (0.50, "v0.35 rule: 2.4-year hourly replay 50% won (596 attempts; same outcome as 1-minute bars on all 23 days both cover). "
                               "The last 60 days, 61-65% won, were its luckiest stretch (46-attempt windows range 30-65%). Before v0.46: 55%."),
                "stopped": (0.43, "v0.35 rule: 2.4-year hourly replay 43% stopped (258 of 596). Before v0.46: 40%.")},
-    "fvg": {"won": (0.49, "v0.46 rules: 1-minute test 49 trades (49% won), 60-day 5-minute test 49 trades (49%). Before v0.46: 47% (v0.36 rules).")},
+    "fvg": {"won": (0.57, "v0.48 rule (half off at 2R, the rest to 4R with its stop at +1R, out after 9 hours): 1-minute test Nov 19 - Dec 29 "
+                          "41 trades, 59% won; 5-minute test Oct 21 - Dec 29 42 trades, 55% (47 of 83). Before v0.48: 49% (v0.46 rules), 47% (v0.36 rules).")},
     "rsi": {"won": (0.47, "v0.42 rule: 15-minute replay Oct 8 - Dec 29, 43 trades, 47% won; in-sample, as the rule was picked on these bars.")},
 }
 GOLD_X_TRAIL, GOLD_X_DIRECTION, GOLD_X_STOP = 0.007, "overnight", 0.007    # the 100x rule the expected rates belong to (v0.35)
@@ -61,12 +64,13 @@ def _row(bot: str, measure: str, hits: int, n: int, pnl: float) -> dict:
             "min_n": MIN_N[bot], "gate_n": gate[0] if gate else None}
 
 
-def build(gold_x: dict, fvg: dict, rsi: dict | None = None) -> list[dict]:
+def build(gold_x: dict, fvg: dict, rsi: dict | None = None, fvg_since: str | None = None) -> list[dict]:
+    from .gold_fvg import whole_trades
     a = [x for x in gold_x["attempts"] if x.get("trail_activate") == GOLD_X_TRAIL
          and x.get("direction") == GOLD_X_DIRECTION and x.get("stop_pct") == GOLD_X_STOP]   # attempts under the current rule
     rows = [_row("gold_x", "won", sum(x["pnl"] > 0 for x in a), len(a), sum(x["pnl"] for x in a)),
             _row("gold_x", "stopped", sum(x["outcome"] in ("stopped", "wiped") for x in a), len(a), sum(x["pnl"] for x in a))]
-    ft = fvg["trades"]
+    ft = [x for x in whole_trades(fvg["trades"]) if not fvg_since or x.get("opened", "") >= fvg_since]   # ISO times in UTC
     rows.append(_row("fvg", "won", sum(x["pnl"] > 0 for x in ft), len(ft), sum(x["pnl"] for x in ft)))
     if rsi is not None:
         rt = rsi["trades"]

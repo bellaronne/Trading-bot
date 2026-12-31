@@ -228,7 +228,7 @@ def main(argv=None):
         from .gold_x import load as load_x
         from .gold_rsi import load as load_r
         from .scorecard import build
-        for r in build(load_x(), load_f(), load_r()):
+        for r in build(load_x(), load_f(), load_r(), fvg_since=cfg.get("gold_fvg", {}).get("rules_since")):
             live = "-" if r["live"] is None else f"{r['live']:.0%}"
             print(f"{r['bot']:32s} {r['measure']:8s} expected {r['expected']:.0%} live {live:>5s} "
                   f"n {r['n']:3d} range {r['low']:.0%}-{r['high']:.0%} P/L {r['pnl']:+8.2f}  {r['status']}"

@@ -89,7 +89,7 @@
   },
   "gold_fvg": {
     "friday_close_ny": "16:55",
-    "rules_since": "2026-12-17",
+    "rules_since": "2026-12-31",
     "start": 100.0,
     "risk": 0.01,
     "max_leverage": 5.0,
@@ -97,14 +97,17 @@
     "min_gap_atr": 0.5,
     "wait_fvg": 120,
     "wait_fill": 90,
-    "max_bars": 240,
+    "max_bars": 540,
+    "partial": 0.5,
+    "runner_rr": 4.0,
+    "runner_stop_r": 1.0,
     "session": [
       0,
       23
     ],
     "spread_bps": 2.0,
     "financing": 0.025,
-    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day. v0.36 (owner: trade all time zones): the Tokyo open (08:00-10:59 Tokyo) joins London and New York; round-the-clock trading lost money in tests. v0.38 (owner approved 2026-12-21): leverage cap 10x (was 5x). v0.40 (owner: take more trades, 2026-12-22): each window runs an hour longer (08:00-11:59 local) and an entry may wait 90 minutes for price to return to the gap (was 30): about 20% more trades in tests. v0.43 (owner request 2026-12-26): risk 25% a trade, max leverage still 10x, so the cap sets the size on almost every trade (real risk about 3-8%). 75-day tests: 1m $155 (was $132), 5m $134.5 (was $123), worst dips 14% / 17%. v0.44 (owner approved 2026-12-26): max leverage 20x (was 10x), risk 25%. 75-day tests: 1m $221 (10x $155), 5m $159 (10x $135), worst dips 26% / 32% (10x 14% / 17%); both 5m halves positive. 40x and up tested and not used: second half flat or losing. v0.47 (owner 2026-12-29: minimise losses, R1000 account): risk 1% a trade, at most 5x (was 25% capped at 20x, which made every trade 20x and risked 2-11% of the bankroll); money $18.66; stops at 10% below that. Tests: 1m +0.48% a day, worst dip 4.4%, worst day -2.3%, worst trade -1.2%; 5m +0.19% a day, worst dip 5.7%; every half positive (25%/20x: worst dips 26% / 43%, latest 5m half losing).",
+    "note": "Gold liquidity sweep + fair value gap bot in the sim (owner requests 2026-12-17): 15-minute sweeps in the London and New York opening hours, 1-minute FVG entries. Counts are minutes. Experiment: last 30 days 38 trades, 42% won, $100 -> $103 (all-day version: 56 trades, 38%, $97). v0.32: trend filter (bias sma5): sweeps only in the direction of the last day's close vs its 5-day average. v0.33: 3-day average, waits up to 120 minutes for the gap, at most 2 trades a New York day. v0.36 (owner: trade all time zones): the Tokyo open (08:00-10:59 Tokyo) joins London and New York; round-the-clock trading lost money in tests. v0.38 (owner approved 2026-12-21): leverage cap 10x (was 5x). v0.40 (owner: take more trades, 2026-12-22): each window runs an hour longer (08:00-11:59 local) and an entry may wait 90 minutes for price to return to the gap (was 30): about 20% more trades in tests. v0.43 (owner request 2026-12-26): risk 25% a trade, max leverage still 10x, so the cap sets the size on almost every trade (real risk about 3-8%). 75-day tests: 1m $155 (was $132), 5m $134.5 (was $123), worst dips 14% / 17%. v0.44 (owner approved 2026-12-26): max leverage 20x (was 10x), risk 25%. 75-day tests: 1m $221 (10x $155), 5m $159 (10x $135), worst dips 26% / 32% (10x 14% / 17%); both 5m halves positive. 40x and up tested and not used: second half flat or losing. v0.47 (owner 2026-12-29: minimise losses, R1000 account): risk 1% a trade, at most 5x (was 25% capped at 20x, which made every trade 20x and risked 2-11% of the bankroll); money $18.66; stops at 10% below that. Tests: 1m +0.48% a day, worst dip 4.4%, worst day -2.3%, worst trade -1.2%; 5m +0.19% a day, worst dip 5.7%; every half positive (25%/20x: worst dips 26% / 43%, latest 5m half losing). v0.48 (owner 2026-12-31: use the most proficient method so far): half of each trade comes off at 2R, the other half's stop moves to +1R and it runs to 4R, out after 9 hours (was all at 2R, out after 4 hours). Picked from a re-test of every method tried since v0.20 (78 variants) at 1%/5x. On 2026-12-31's bars: 1m (Nov 19 - Dec 29) $100 -> $121.73, 41 trades, 59% won (v0.47 exits $114.86, 49 trades, 49%); 5m (Oct 21 - Dec 29) $123.15, 42 trades, 55% ($109.02, 50 trades, 46%); better in both halves of both tests in $ and R. Worst dips 2.3% / 6.4% (4.4% / 5.7%). Holds of 7-10 hours all pass. Sizing unchanged.",
     "windows": [
       [
         "Asia/Tokyo",

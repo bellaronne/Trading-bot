@@ -525,7 +525,7 @@ def test_scorecard_status_and_review_gate():
                       + [{"outcome": "tripled", "pnl": 200.0}]                 # pre-v0.26 attempt: not counted
                       + [{"outcome": "wiped", "pnl": -100.0, "rule": "trail", "trail_activate": 0.003,
                           "direction": "overnight"}]}                              # v0.30 rule: not counted
-    fvg = {"trades": [{"pnl": -0.5}] * 20 + [{"pnl": 0.9}] * 40}
+    fvg = {"trades": [{"pnl": -0.5}] * 15 + [{"pnl": 0.9}] * 45}
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx, fvg)}
     assert rows[("100x bot", "stopped")]["status"] == "too early" and rows[("100x bot", "won")]["n"] == 3
     assert len(rows) == 3
@@ -533,7 +533,7 @@ def test_scorecard_status_and_review_gate():
     rows = {(r["bot"], r["measure"]): r for r in sc.build(gx40, fvg)}
     assert rows[("100x bot", "won")]["status"] == "review due"                     # 0% won after 40 attempts
     f = rows[("Sweep + FVG bot", "won")]
-    assert f["n"] == 60 and f["pnl"] > 0 and f["status"] == "ahead"              # 67% vs 38% (range 26-50%), profit: no review
+    assert f["n"] == 60 and f["pnl"] > 0 and f["status"] == "ahead"              # 75% vs 57% (range 44-70%), profit: no review
 
 
 def test_archive_merge_is_idempotent(tmp_path, monkeypatch):

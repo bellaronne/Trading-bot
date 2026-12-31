@@ -174,13 +174,14 @@ def export_fvg():
     """The gold liquidity sweep + fair value gap bot (owner request 2026-12-17)."""
     from .data import latest_price
     from .events import in_window
-    from .gold_fvg import SYMBOL, equity, load
+    from .gold_fvg import SYMBOL, equity, load, whole_trades
     st = load(cfg=config.load().get("gold_fvg"))      # with its live settings, not the defaults
     px = latest_price(SYMBOL)
     eq, t, p, su = equity(st, px), st["trades"], st["pos"], st["setup"]
+    w = whole_trades(t)                               # v0.48: a trade closed in two parts counts once
     _write("fvg_summary", [{
-        "equity": eq, **_money(st, eq), "trades": len(t),
-        "wins": sum(x["pnl"] > 0 for x in t), "win_rate": (sum(x["pnl"] > 0 for x in t) / len(t)) if t else None,
+        "equity": eq, **_money(st, eq), "trades": len(w),
+        "wins": sum(x["pnl"] > 0 for x in w), "win_rate": (sum(x["pnl"] > 0 for x in w) / len(w)) if w else None,
         "side": ("long" if p["side"] > 0 else "short") if p else None, "entry": p["entry"] if p else None,
         "stop": p["stop"] if p else None, "target": p["target"] if p else None, "level": p["level"] if p else None,
         "waiting": (f"{su['level']} swept, waiting for a gap" if su["stage"] == "swept"
@@ -246,7 +247,7 @@ def export_scorecard():
     from .gold_x import load as load_x
     from .gold_rsi import load as load_r
     from .scorecard import build
-    _write("scorecard", build(load_x(), load_f(), load_r()),
+    _write("scorecard", build(load_x(), load_f(), load_r(), fvg_since=config.load().get("gold_fvg", {}).get("rules_since")),
            "tradingbot/scorecard.py: expected rates from each bot's test; low/high = the 95% range a live rate should fall in by chance for n trades; status too early / on track / behind / ahead / review due.")
 
 

@@ -1,4 +1,5 @@
-"""v0.47 (owner 2026-12-29: minimise losses, keep the account to R1000): money moves, loss limit, 100x pause; v0.47.1: Yahoo feed stalls."""
+"""v0.47 (owner 2026-12-29: minimise losses, keep the account to R1000): money moves, loss limit, 100x pause; v0.47.1: Yahoo feed stalls;
+v0.48: the FVG bot's exits (half at 2R, runner to 4R)."""
 import numpy as np
 import pandas as pd
 import pytest
@@ -113,3 +114,48 @@ def test_archive_keeps_the_7_day_range_when_every_chunk_is_empty(monkeypatch):
     assert list(archive.download("GC=F", "1m", now=now).index) == list(t[:2])    # the forming bar is dropped
     monkeypatch.setattr(archive, "_get", lambda symbol, **p: archive._empty())
     assert archive.download("GC=F", "1m", now=now).empty                         # nothing served: no crash
+
+
+# v0.48 (owner 2026-12-31: the most proficient FVG method so far): half off at 2R, the rest to 4R with its stop at +1R, 9 hours.
+
+def test_live_fvg_rule_is_v048_at_the_owners_sizing():
+    from tradingbot import config
+    f = config.load()["gold_fvg"]
+    assert (f["partial"], f["runner_rr"], f["runner_stop_r"], f["max_bars"]) == (0.5, 4.0, 1.0, 540)
+    assert (f["risk"], f["max_leverage"], f["loss_limit"]) == (0.01, 5.0, 0.1)      # sizing unchanged (owner: minimise losses)
+    st = gold_fvg.load(cfg=f)                                                        # the live bot picks the rule up
+    assert (st["partial"], st["runner_rr"], st["runner_stop_r"], st["max_bars"]) == (0.5, 4.0, 1.0, 540)
+
+
+def test_fvg_runner_books_half_then_stops_at_plus_1r_and_counts_once():
+    t = pd.date_range(pd.Timestamp("2026-12-16 10:00", tz="America/New_York").tz_convert("UTC"), periods=100, freq="1min")
+    px = np.where(np.arange(100) >= 80, 101.5, 100.5)                                # a Wednesday; price steps up at bar 80
+    m1 = pd.DataFrame({"open": px, "high": px + 0.1, "low": px - 0.1, "close": px, "volume": 1.0}, index=t)
+    m1.iloc[80, m1.columns.get_loc("high")] = 102.1                                  # reaches the 2R target
+    m1.iloc[85, m1.columns.get_loc("low")] = 100.9                                   # falls back through +1R
+    m15 = pd.DataFrame({"open": 100.5, "high": 100.6, "low": 100.4, "close": 100.5, "volume": 1.0},
+                       index=pd.date_range(t[0] - pd.Timedelta(hours=10), periods=60, freq="15min"))
+    st = gold_fvg.new_state({"spread_bps": 0.0, "financing": 0.0, "partial": 0.5, "runner_rr": 4.0, "runner_stop_r": 1.0})
+    st["last_bar"] = t[75].isoformat()
+    st["pos"] = {**_pos(), "time": t[70].isoformat(), "stop": 99.0, "target": 102.0, "bars": 5, "risk": 1.0}
+    gold_fvg.step(st, m1, m15, (t[-1] + pd.Timedelta(minutes=1)).to_pydatetime())
+    part, runner = st["trades"]
+    assert (part["reason"], part["exit"], part["pnl"]) == ("target (part)", 102.0, 1.0)     # half of $100 at +2%
+    assert (runner["reason"], runner["exit"], runner["pnl"]) == ("runner stop", 101.0, 0.5)  # the other half at +1R
+    assert st["pos"] is None and st["cash"] == pytest.approx(101.5)
+    whole = gold_fvg.whole_trades(st["trades"])
+    assert len(whole) == 1 and whole[0]["pnl"] == 1.5 and whole[0]["closed"] == runner["closed"]
+    s = gold_fvg.summary(st)
+    assert (s["trades"], s["wins"], s["win_rate"]) == (1, 1, 1.0)
+
+
+def test_scorecard_judges_the_fvg_bot_from_its_rules_since_and_counts_split_trades_once():
+    from tradingbot import scorecard
+    old = [{"opened": f"2026-12-2{d}T08:00:00+00:00", "pnl": -0.2} for d in range(3, 9)]   # before the rule change
+    new = [{"opened": "2026-12-31T07:29:00+00:00", "pnl": 0.19}, {"opened": "2026-12-31T07:29:00+00:00", "pnl": 0.09},
+           {"opened": "2026-12-31T14:02:00+00:00", "pnl": -0.19}]
+    rows = scorecard.build({"attempts": []}, {"trades": old + new}, fvg_since="2026-12-31")
+    f = next(r for r in rows if r["bot"] == "Sweep + FVG bot")
+    assert f["n"] == 2 and f["live"] == 0.5 and f["pnl"] == pytest.approx(0.09) and f["status"] == "too early"
+    every = next(r for r in scorecard.build({"attempts": []}, {"trades": old + new}) if r["bot"] == "Sweep + FVG bot")
+    assert every["n"] == 8                                                            # no rules_since: all of them
