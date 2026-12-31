@@ -159,3 +159,26 @@ def test_scorecard_judges_the_fvg_bot_from_its_rules_since_and_counts_split_trad
     assert f["n"] == 2 and f["live"] == 0.5 and f["pnl"] == pytest.approx(0.09) and f["status"] == "too early"
     every = next(r for r in scorecard.build({"attempts": []}, {"trades": old + new}) if r["bot"] == "Sweep + FVG bot")
     assert every["n"] == 8                                                            # no rules_since: all of them
+
+
+def test_reconcile_prefers_the_archived_bar_over_a_changed_yahoo_copy(monkeypatch):
+    """v0.48.1: Yahoo served Dec 29's 15:30 open as 3578.2 in one fetch of six; the archive and live bot had 3578.0."""
+    from tradingbot import archive, backtests
+    t = pd.date_range("2026-12-29T15:30", periods=3, freq="15min", tz="UTC", name="time")
+    saved = pd.DataFrame({k: [3578.0, 3576.6, 3575.0] for k in archive.COLS}, index=t)
+    fresh = pd.DataFrame({k: [3578.2, 3576.6, 3575.0, 3574.0] for k in archive.COLS}, index=t.append(t[-1:] + pd.Timedelta(minutes=15)))
+    seen = {}
+
+    class Stop(Exception):
+        pass
+
+    def grab(st, m1, m15, now=None):              # the FVG replay is the first to use the bars: look, then stop
+        seen["m15"] = m15
+        raise Stop
+    import tradingbot.data
+    monkeypatch.setattr(archive, "load", lambda symbol, interval: saved)
+    monkeypatch.setattr(tradingbot.data, "fetch_bars", lambda *a, **k: fresh)
+    monkeypatch.setattr(gold_fvg, "step", grab)
+    with pytest.raises(Stop):
+        backtests.reconcile(now=pd.Timestamp("2026-12-31T22:00", tz="UTC"))
+    assert seen["m15"].loc[t[0], "open"] == 3578.0 and len(seen["m15"]) == 4      # archived bar kept, newer fresh bar added

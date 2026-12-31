@@ -221,8 +221,10 @@ def reconcile(days: int = 7, now: pd.Timestamp | None = None) -> list[dict]:
     from .data import fetch_bars
     now = pd.Timestamp(now) if now is not None else pd.Timestamp.now(tz="UTC")
     since = now - pd.Timedelta(days=days)
-    m1 = _join(archive.load("GC=F", "1m"), fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False))
-    m15 = _join(archive.load("GC=F", "15m"), fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False))
+    # v0.48.1: the archive wins where it has the bar. It is saved in the same cycle as the live run, while Yahoo
+    # now and then serves a different copy of old bars (2026-12-31: the 15:30 open of Dec 29 as 3578.2, not 3578.0).
+    m1 = _join(fetch_bars("GC=F", range_="7d", interval="1m", use_cache=False), archive.load("GC=F", "1m"))
+    m15 = _join(fetch_bars("GC=F", range_="60d", interval="15m", use_cache=False), archive.load("GC=F", "15m"))
     m1, m15 = m1[m1.index.second == 0], m15[m15.index.second == 0]
     start = ((since - pd.Timedelta(days=1)).tz_convert("America/New_York").normalize()
              + pd.Timedelta(hours=17)).tz_convert("UTC").isoformat()    # a day early, at the 17:00 roll
