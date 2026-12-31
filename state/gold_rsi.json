@@ -14,9 +14,9 @@
   "hours": null,
   "spread_bps": 2.0,
   "financing": 0.025,
-  "cash": 18.7883,
+  "cash": 18.5781,
   "pos": null,
-  "last_bar": "2026-12-30T21:04:58+00:00",
+  "last_bar": "2026-12-31T21:00:00+00:00",
   "trades": [
     {
       "opened": "2026-12-29T15:30:00+00:00",
@@ -41,6 +41,18 @@
       "pnl": -0.22,
       "reason": "stop",
       "equity_after": 18.79
+    },
+    {
+      "opened": "2026-12-31T03:00:00+00:00",
+      "closed": "2026-12-31T08:45:00+00:00",
+      "side": "long",
+      "entry": 3580.2,
+      "exit": 3567.62,
+      "stop": 3567.62,
+      "target": 3605.36,
+      "pnl": -0.21,
+      "reason": "stop",
+      "equity_after": 18.58
     }
   ],
   "stopped": false,
