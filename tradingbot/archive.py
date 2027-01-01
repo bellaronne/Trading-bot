@@ -79,7 +79,9 @@ def merge(symbol: str, interval: str, new: pd.DataFrame) -> dict:
         p = _path(symbol, interval, month)
         old = pd.read_csv(p, index_col=0, parse_dates=True) if p.exists() else part.iloc[0:0]
         both = pd.concat([old, part])
-        both = both[~both.index.duplicated(keep="last")].sort_index()
+        # v0.48.2: a saved bar is never replaced. Bars are saved only once closed, and Yahoo now and then serves a
+        # different copy of old bars (2027-01-01 it rewrote 928 of December's 15-minute bars by 0.1-0.5).
+        both = both[~both.index.duplicated(keep="first")].sort_index()
         n = len(both) - len(old)
         if n or not p.exists():
             both.to_csv(p, compression={"method": "gzip", "mtime": 0}, float_format="%.8g")

@@ -182,3 +182,15 @@ def test_reconcile_prefers_the_archived_bar_over_a_changed_yahoo_copy(monkeypatc
     with pytest.raises(Stop):
         backtests.reconcile(now=pd.Timestamp("2026-12-31T22:00", tz="UTC"))
     assert seen["m15"].loc[t[0], "open"] == 3578.0 and len(seen["m15"]) == 4      # archived bar kept, newer fresh bar added
+
+
+def test_archive_never_replaces_a_saved_bar(tmp_path, monkeypatch):
+    """v0.48.2: on 2027-01-01 a Yahoo fetch rewrote 928 of December's 15-minute bars by 0.1-0.5; saved bars now stay."""
+    from tradingbot import archive
+    monkeypatch.setattr(archive, "DIR", tmp_path)
+    t = pd.date_range("2026-12-29T15:30", periods=3, freq="15min", tz="UTC", name="time")
+    archive.merge("GC=F", "15m", pd.DataFrame({k: [3578.0, 3576.6, 3575.0] for k in archive.COLS}, index=t))
+    t4 = t.append(t[-1:] + pd.Timedelta(minutes=15))
+    added = archive.merge("GC=F", "15m", pd.DataFrame({k: [3578.2, 3576.8, 3575.2, 3574.0] for k in archive.COLS}, index=t4))
+    a = archive.load("GC=F", "15m")
+    assert added == {"2026-12": 1} and list(a["open"]) == [3578.0, 3576.6, 3575.0, 3574.0]
